@@ -1042,6 +1042,11 @@ body{
           <span class="si-label">Pedidos</span>
           <span class="si-badge orange" id="badge-pedidos-pendentes" style="display:none">0</span>
         </button>
+        <button class="sb-item" data-tab="monitor" onclick="switchTab('monitor',this)">
+          <span class="si-icon">🖨️</span>
+          <span class="si-label">Monitor</span>
+          <span class="si-badge red" id="mf-badge" style="display:none">0</span>
+        </button>
         <button class="sb-item" data-tab="calculadora" onclick="switchTab('calculadora',this)">
           <span class="si-num">4</span>
           <span class="si-icon">🧮</span>
@@ -1380,6 +1385,22 @@ body{
         </div>
       </div>
 
+      <!-- ══ MONITOR ══ -->
+      <div id="monitor" class="section">
+        <div class="dash-header"><h2>🖨️ Monitor da Farm</h2><p id="mf-resumo"></p></div>
+        <div class="item-grid" id="mf-grid"></div>
+        <div class="card-form" style="margin-top:16px">
+          <h3>Imprimir <span>/ arquivos .gcode.3mf do computador da farm</span></h3>
+          <div class="form-row">
+            <div class="form-group"><label>Impressora livre</label><select id="mf-imp"></select></div>
+            <div class="form-group"><label>Arquivo</label><select id="mf-arq"></select></div>
+          </div>
+          <div id="mf-filamentos"></div>
+          <div class="form-group"><label style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" id="mf-mesa" style="width:auto;margin:0"> Conferi: a mesa está livre e o filamento é o certo</label></div>
+          <button type="button" class="submit-btn" id="mf-imprimir">Enviar para impressão</button>
+        </div>
+      </div>
+
       <!-- ══ HISTÓRICO ══ -->
       <div id="historico" class="section">
         <div class="dash-header"><h2>Histórico de Movimentações</h2><p>Registro de todas as entradas e saídas</p></div>
@@ -1586,7 +1607,7 @@ window.goToTab = function(tabId){
   document.getElementById(tabId).classList.add('active');
   const btn=document.querySelector(`.sb-item[data-tab="${tabId}"]`);
   if(btn) btn.classList.add('active');
-  const labels={dashboard:'Dashboard',filamentos:'Filamentos',produtos:'Catálogo',pedidos:'Pedidos',calculadora:'Precificar',historico:'Histórico'};
+  const labels={dashboard:'Dashboard',filamentos:'Filamentos',produtos:'Catálogo',pedidos:'Pedidos',calculadora:'Precificar',historico:'Histórico',monitor:'Monitor'};
   const lbl=document.getElementById('topbar-section-label');
   if(lbl) lbl.textContent=labels[tabId]||tabId;
 };
@@ -3192,6 +3213,7 @@ window.addEventListener('DOMContentLoaded',()=>{
   if(dp) dp.value=new Date().toISOString().split('T')[0];
 });
 </script>
+<script type="module" src="monitor-farm.js"></script>
 
 <script>
 // ── SWITCH TAB + MOBILE MENU ──────────────────────────────
@@ -3204,7 +3226,7 @@ function switchTab(tabId, btn){
     const b=document.querySelector(`.sb-item[data-tab="${tabId}"]`);
     if(b) b.classList.add('active');
   }
-  const labels={dashboard:'Dashboard',filamentos:'Filamentos',produtos:'Catálogo',pedidos:'Pedidos',calculadora:'Precificar',historico:'Histórico'};
+  const labels={dashboard:'Dashboard',filamentos:'Filamentos',produtos:'Catálogo',pedidos:'Pedidos',calculadora:'Precificar',historico:'Histórico',monitor:'Monitor'};
   const lbl=document.getElementById('topbar-section-label');
   if(lbl) lbl.textContent=labels[tabId]||tabId;
   // Fechar sidebar no mobile

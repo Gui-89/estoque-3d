@@ -1,0 +1,5 @@
+{
+  "impressoras": [
+    { "id": "a1-01", "nome": "A1 01", "modelo": "A1", "ip": "192.168.0.50", "serial": "NUMERO_DE_SERIE", "codigo": "CODIGO_DE_ACESSO" }
+  ]
+}

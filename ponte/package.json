@@ -1,0 +1,8 @@
+{
+  "name": "ponte-glm",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "start": "node ponte.js" },
+  "dependencies": { "basic-ftp": "^5.0.5", "fflate": "^0.8.2", "firebase-admin": "^13.0.0", "mqtt": "^5.10.0" }
+}

@@ -16,7 +16,8 @@ const ESTADOS = {
   PREPARE:['Preparando','badge-producao'], SLICING:['Preparando','badge-producao'],
   PAUSE:['Pausada','badge-low'], FAILED:['Falhou','badge-esgotado']
 };
-let impressoras = [], arquivos = [], parar = [];
+let impressoras = [], arquivos = [], cameras = {}, parar = [];
+const hora = ms => new Date(ms).toLocaleTimeString('pt-BR', { hour:'2-digit', minute:'2-digit', second:'2-digit' });
 
 const tempo = min => min >= 60 ? `${Math.floor(min/60)}h ${min%60}m` : `${min} min`;
 
@@ -39,6 +40,8 @@ function render(){
       p.estado === 'RUNNING' ? btn('pause','⏸ Pausar') : '',
       p.estado === 'PAUSE' ? btn('resume','▶ Retomar','btn-calc') : '',
       ativa ? btn('stop','⏹ Parar','btn-del') : '',
+      btn('foto','📷 Foto'),
+      ...(!ativa && !(p.bandejas || []).some(b => b.slot !== 'Ext') ? [btn('unload','⏏ Descarregar'), btn('load','⤵ Carregar')] : []),
       btn('light', p.luz ? '💡 Apagar' : '💡 Acender', 'btn-edit', p.luz ? 0 : 1),
       ativa ? `<select data-id="${esc(p.id)}" data-vel class="btn-sm btn-edit" style="width:auto">${['Silencioso','Padrão','Sport','Ludicrous'].map((n,i) => `<option value="${i+1}" ${p.velocidade===i+1?'selected':''}>${n}</option>`).join('')}</select>` : ''
     ].join('');
@@ -46,6 +49,7 @@ function render(){
     return `<div class="item-card${alerta||fora?' esgotado':''}" style="opacity:1">
       <div class="item-name">${esc(p.nome)} <span class="badge ${classe}">${rotulo}</span></div>
       <div class="item-sub">${esc(p.modelo)}${ativa && p.arquivo ? ' · ' + esc(p.arquivo) : ''}</div>
+      ${!fora && /^[A-Za-z0-9+\/=]+$/.test(cameras[p.id]?.jpg || '') ? `<img alt="Câmera" src="data:image/jpeg;base64,${cameras[p.id].jpg}" style="width:100%;border-radius:8px;margin:6px 0"><div class="unit-hint">Foto das ${hora(cameras[p.id].em)}</div>` : ''}
       ${ativa ? `<div class="item-qty">${Number(p.progresso)||0}%</div>
         <div class="fil-bar-track" style="margin-bottom:8px"><div class="fil-bar-fill" style="width:${Math.min(100,Number(p.progresso)||0)}%"></div></div>` : ''}
       ${fora ? '' : `<div class="item-unit-info">
@@ -90,9 +94,9 @@ function renderImprimir(){
   if(box.dataset.html !== html){ box.innerHTML = html; box.dataset.html = html; $('mf-mesa').checked = false; }
 }
 
-async function mandar(dados){
+async function mandar(dados, silencioso){
   await addDoc(collection(db,'comandos_farm'), { ...dados, por:auth.currentUser.email, criadoEm:Date.now() });
-  aviso('Comando enviado. O status atualiza em alguns segundos.');
+  if(!silencioso) aviso('Comando enviado. O status atualiza em alguns segundos.');
 }
 
 $('mf-imp').addEventListener('change', () => { $('mf-mesa').checked = false; renderImprimir(); });
@@ -128,20 +132,38 @@ $('mf-grid').addEventListener('click', async e => {
   const acao = b.dataset.acao;
   const perguntas = { pause:'Pausar a impressão', resume:'Retomar a impressão', stop:'PARAR DE VEZ (não dá para retomar) a impressão' };
   if(!p || (perguntas[acao] && !confirm(`${perguntas[acao]} em "${p.nome}"?`))) return;
+  let extra = acao === 'light' ? { valor:b.dataset.valor === '1' } : {};
+  if(acao === 'unload' && !confirm(`Descarregar o filamento de "${p.nome}"? O bico vai aquecer.`)) return;
+  if(acao === 'load'){
+    const temps = { PLA:220, TPU:230, PETG:250, ABS:260 };
+    const material = (prompt('Qual material? PLA, PETG, TPU ou ABS', 'PLA') || '').trim().toUpperCase();
+    if(!material) return;
+    if(!temps[material]) return aviso('Material não reconhecido', 'err');
+    if(!confirm(`Carregar ${material} em "${p.nome}" a ${temps[material]}°? O bico vai aquecer.`)) return;
+    extra = { valor:temps[material] };
+  }
   b.disabled = true;
   try{
-    await mandar({ impressora:p.id, acao, ...(acao === 'light' ? { valor:b.dataset.valor === '1' } : {}) });
+    await mandar({ impressora:p.id, acao, ...extra }, acao === 'foto');
     setTimeout(() => b.disabled = false, 3000);
   }catch(err){ aviso('Erro: ' + err.message, 'err'); b.disabled = false; }
 });
 
 onAuthStateChanged(auth, user => {
   parar.forEach(f => f()); parar = [];
-  if(!user){ impressoras = []; arquivos = []; render(); return; }
+  if(!user){ impressoras = []; arquivos = []; cameras = {}; render(); return; }
   const erro = err => aviso(err.code === 'permission-denied' ? 'Monitor: ajuste as regras do Firestore' : 'Monitor: ' + err.message, 'err');
   parar = [
     onSnapshot(collection(db,'impressoras'), s => { impressoras = s.docs.map(d => ({ id:d.id, ...d.data() })); render(); }, erro),
+    onSnapshot(collection(db,'cameras'), s => { cameras = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); render(); }, erro),
     onSnapshot(doc(db,'farm','arquivos'), s => { arquivos = s.data()?.lista || []; render(); }, erro)
   ];
 });
 setInterval(render, 30000); // detecta a ponte parada
+
+// Fotos automáticas: só com a aba Monitor na tela
+setInterval(() => {
+  if(!auth.currentUser || !$('mf-auto').checked || document.hidden || !$('monitor').offsetParent) return;
+  impressoras.filter(p => p.conectada && Date.now() - p.atualizadoEm <= 180000)
+    .forEach(p => mandar({ impressora:p.id, acao:'foto' }, true).catch(() => {}));
+}, 60000);

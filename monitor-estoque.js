@@ -1,6 +1,6 @@
 // Aba "Monitor": leva as impressões terminadas para o estoque
 import { getApp } from "https://www.gstatic.com/firebasejs/9.22.0/firebase-app.js";
-import { getFirestore, collection, doc, deleteDoc, onSnapshot, query, where, runTransaction }
+import { getFirestore, collection, doc, updateDoc, onSnapshot, query, where, runTransaction }
   from "https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/9.22.0/firebase-auth.js";
 
@@ -104,7 +104,7 @@ async function registrar(imp, prodId, pecas, usos){
       t.update(refProd, { qtd:(prod.data().qtd || 0) + pecas });
       movimento({ tipo:'entrada', colecao:'produtos', itemId:prodId, itemNome:prod.data().nome, quantidade:pecas, unidade:'un.', motivo:`Impresso em ${imp.nome}` });
     }
-    t.update(refImp, { registrada:true, registradaEm:Date.now() });
+    t.update(refImp, { registrada:true, registradaEm:Date.now(), gramas:usos.reduce((s,u) => s + u.gramas, 0), produto:prodId || '', pecas:somar ? pecas : 0 });
   });
 }
 
@@ -120,7 +120,7 @@ lista.addEventListener('click', async e => {
   const imp = pendentes.find(x => x.id === card.dataset.id);
   if(!imp) return;
   if(botao.matches('[data-ignorar]')){
-    if(confirm('Descartar sem mexer no estoque?')) deleteDoc(doc(db,'impressoes',imp.id)).catch(err => aviso('Erro: ' + err.message, 'err'));
+    if(confirm('Descartar sem mexer no estoque?')) updateDoc(doc(db,'impressoes',imp.id), { registrada:true, ignorada:true }).catch(err => aviso('Erro: ' + err.message, 'err'));
     return;
   }
   const prodId = card.querySelector('[data-prod]').value;

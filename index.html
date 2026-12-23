@@ -1058,6 +1058,10 @@ body{
 
       <div class="sb-group">
         <div class="sb-group-label">Análise</div>
+        <button class="sb-item" data-tab="negocio" onclick="switchTab('negocio',this)">
+          <span class="si-icon">📈</span>
+          <span class="si-label">Negócio</span>
+        </button>
         <button class="sb-item" data-tab="historico" onclick="switchTab('historico',this)">
           <span class="si-icon">📋</span>
           <span class="si-label">Histórico</span>
@@ -1396,6 +1400,75 @@ body{
         </div>
       </div>
 
+      <!-- ══ NEGÓCIO ══ -->
+      <div id="negocio" class="section">
+        <style>#negocio .item-unit-info > span{display:block;margin-bottom:2px}</style>
+        <div class="dash-header"><h2>📈 Negócio</h2><p>Farm, lucro, promoções, datas e orçamentos</p></div>
+
+        <div class="card-form">
+          <h3>Calendário sazonal <span>/ o que produzir agora</span></h3>
+          <div id="ng-calendario"></div>
+        </div>
+
+        <div class="card-form" style="margin-top:16px">
+          <h3>Lucro por hora de máquina <span>/ pela precificação de cada produto</span></h3>
+          <div id="ng-ranking"></div>
+        </div>
+
+        <div class="card-form" style="margin-top:16px">
+          <h3>Simulador de promoção</h3>
+          <div class="form-group"><label>Produto</label><select id="ng-sim-prod"></select></div>
+          <div class="form-row">
+            <div class="form-group"><label>Preço atual (R$)</label><input id="ng-sim-preco" type="number" step="any" min="0" value=""></div>
+            <div class="form-group"><label>Custo de produção (R$)</label><input id="ng-sim-custo" type="number" step="any" min="0" value=""></div>
+          </div>
+          <div class="form-row">
+            <div class="form-group"><label>Taxa da Shopee (%)</label><input id="ng-sim-perc" type="number" step="any" min="0" value=""></div>
+            <div class="form-group"><label>Taxa fixa (R$)</label><input id="ng-sim-fixa" type="number" step="any" min="0" value=""></div>
+          </div>
+          <div class="form-row">
+            <div class="form-group"><label>Desconto (%)</label><input id="ng-sim-desc" type="number" step="any" min="0" value=""></div>
+            <div class="form-group"><label>Cupom pago por você (R$)</label><input id="ng-sim-cupom" type="number" step="any" min="0" value=""></div>
+          </div>
+          <div id="ng-sim-res"></div>
+        </div>
+
+        <div class="card-form" style="margin-top:16px">
+          <h3>Orçamento de encomenda</h3>
+          <div class="form-row">
+            <div class="form-group"><label>Cliente</label><input id="ng-orc-cliente" type="text" value=""></div>
+            <div class="form-group"><label>O que é</label><input id="ng-orc-item" type="text" value=""></div>
+          </div>
+          <div class="form-row">
+            <div class="form-group"><label>Gramas por peça</label><input id="ng-orc-gramas" type="number" step="any" min="0" value=""></div>
+            <div class="form-group"><label>Horas por peça</label><input id="ng-orc-horas" type="number" step="any" min="0" value=""></div>
+          </div>
+          <div class="form-row">
+            <div class="form-group"><label>Filamento</label><select id="ng-orc-fil"></select></div>
+            <div class="form-group"><label>Quantidade</label><input id="ng-orc-qtd" type="number" step="1" min="1" value="1"></div>
+          </div>
+          <div class="form-row">
+            <div class="form-group"><label>Custo da hora de máquina (R$)</label><input id="ng-orc-hora" type="number" step="any" min="0" value=""></div>
+            <div class="form-group"><label>Mão de obra por peça (R$)</label><input id="ng-orc-mao" type="number" step="any" min="0" value=""></div>
+          </div>
+          <div class="form-row">
+            <div class="form-group"><label>Lucro sobre o custo (%)</label><input id="ng-orc-margem" type="number" step="any" min="0" value="100"></div>
+            <div class="form-group"><label>Prazo (dias)</label><input id="ng-orc-prazo" type="number" step="1" min="1" value="7"></div>
+          </div>
+          <div id="ng-orc-res"></div>
+          <div class="card-actions" style="flex-wrap:wrap">
+            <button type="button" class="btn-sm btn-calc" id="ng-orc-copiar">📋 Copiar para o WhatsApp</button>
+            <button type="button" class="btn-sm btn-edit" id="ng-orc-pdf">🖨️ Imprimir ou salvar PDF</button>
+          </div>
+        </div>
+
+        <div class="card-form" style="margin-top:16px">
+          <h3>Relatório da farm <span>/ impressões registradas pela ponte</span></h3>
+          <div class="form-group"><label>Período</label><select id="ng-periodo"><option value="30">Últimos 30 dias</option><option value="7">Últimos 7 dias</option><option value="3650">Tudo</option></select></div>
+          <div id="ng-relatorio"></div>
+        </div>
+      </div>
+
       <!-- ══ HISTÓRICO ══ -->
       <div id="historico" class="section">
         <div class="dash-header"><h2>Histórico de Movimentações</h2><p>Registro de todas as entradas e saídas</p></div>
@@ -1602,7 +1675,7 @@ window.goToTab = function(tabId){
   document.getElementById(tabId).classList.add('active');
   const btn=document.querySelector(`.sb-item[data-tab="${tabId}"]`);
   if(btn) btn.classList.add('active');
-  const labels={dashboard:'Dashboard',filamentos:'Filamentos',produtos:'Catálogo',pedidos:'Pedidos',calculadora:'Precificar',historico:'Histórico',monitor:'Monitor'};
+  const labels={dashboard:'Dashboard',filamentos:'Filamentos',produtos:'Catálogo',pedidos:'Pedidos',calculadora:'Precificar',historico:'Histórico',monitor:'Monitor',negocio:'Negócio'};
   const lbl=document.getElementById('topbar-section-label');
   if(lbl) lbl.textContent=labels[tabId]||tabId;
 };
@@ -3210,6 +3283,7 @@ window.addEventListener('DOMContentLoaded',()=>{
 </script>
 <script type="module" src="monitor-farm.js"></script>
 <script type="module" src="monitor-estoque.js"></script>
+<script type="module" src="negocio.js"></script>
 
 <script>
 // ── SWITCH TAB + MOBILE MENU ──────────────────────────────
@@ -3222,7 +3296,7 @@ function switchTab(tabId, btn){
     const b=document.querySelector(`.sb-item[data-tab="${tabId}"]`);
     if(b) b.classList.add('active');
   }
-  const labels={dashboard:'Dashboard',filamentos:'Filamentos',produtos:'Catálogo',pedidos:'Pedidos',calculadora:'Precificar',historico:'Histórico',monitor:'Monitor'};
+  const labels={dashboard:'Dashboard',filamentos:'Filamentos',produtos:'Catálogo',pedidos:'Pedidos',calculadora:'Precificar',historico:'Histórico',monitor:'Monitor',negocio:'Negócio'};
   const lbl=document.getElementById('topbar-section-label');
   if(lbl) lbl.textContent=labels[tabId]||tabId;
   // Fechar sidebar no mobile

@@ -1047,6 +1047,10 @@ body{
           <span class="si-label">Monitor</span>
           <span class="si-badge red" id="mf-badge" style="display:none">0</span>
         </button>
+        <button class="sb-item" data-tab="oficina" onclick="switchTab('oficina',this)">
+          <span class="si-icon">🛠️</span>
+          <span class="si-label">Oficina</span>
+        </button>
         <button class="sb-item" data-tab="calculadora" onclick="switchTab('calculadora',this)">
           <span class="si-num">4</span>
           <span class="si-icon">🧮</span>
@@ -1400,6 +1404,34 @@ body{
         </div>
       </div>
 
+      <!-- ══ OFICINA ══ -->
+      <div id="oficina" class="section">
+        <div class="dash-header"><h2>🛠️ Oficina</h2><p>O que imprimir, seus modelos e seus carretéis</p></div>
+        <div class="card-form"><h3>Fila de produção <span>/ na ordem</span></h3><div class="item-grid" id="of-fila"></div></div>
+        <div class="card-form"><h3>Sugestões <span>/ pedidos e estoque baixo</span></h3><div id="of-sugestoes"></div></div>
+        <div class="section-header"><h3>Modelos 3D <span class="badge-count" id="of-qtd-modelos">0</span></h3></div>
+        <div class="search-bar"><span class="search-icon">🔍</span><input type="text" id="of-busca" placeholder="Buscar modelo ou pasta..."></div>
+        <div class="item-grid" id="of-modelos"></div>
+        <div class="section-header" style="margin-top:20px"><h3>Carretéis</h3></div>
+        <div class="unit-hint" id="of-comprar" style="margin-bottom:10px"></div>
+        <div class="item-grid" id="of-carreteis"></div>
+        <dialog id="of-dialogo" style="background:#151a21;color:inherit;border:1px solid #333;border-radius:12px;padding:18px;width:min(420px,92vw);margin:auto">
+          <div class="card-form" style="margin:0">
+            <h3 id="of-d-titulo"></h3>
+            <div class="form-row">
+              <div class="form-group"><label>Peso na balança (g)</label><input type="number" min="0" id="of-d-peso" placeholder="em branco: não muda"></div>
+              <div class="form-group"><label>Carretel vazio (g)</label><input type="number" min="0" id="of-d-tara" placeholder="Ex: 200"></div>
+            </div>
+            <div class="form-row">
+              <div class="form-group"><label>Avisar abaixo de (g)</label><input type="number" min="0" id="of-d-minimo"></div>
+              <div class="form-group"><label>Onde está</label><input type="text" id="of-d-local" placeholder="Ex: caixa 2"></div>
+            </div>
+            <div class="form-group"><label>Cor real (para conferir com o modelo)</label><input type="color" id="of-d-hex" style="width:80px;height:34px"></div>
+            <div class="card-actions"><button type="button" class="btn-sm btn-calc" id="of-d-salvar">Salvar</button><button type="button" class="btn-sm btn-delete" id="of-d-fechar">Fechar</button></div>
+          </div>
+        </dialog>
+      </div>
+
       <!-- ══ NEGÓCIO ══ -->
       <div id="negocio" class="section">
         <style>#negocio .item-unit-info > span{display:block;margin-bottom:2px}</style>
@@ -1675,7 +1707,7 @@ window.goToTab = function(tabId){
   document.getElementById(tabId).classList.add('active');
   const btn=document.querySelector(`.sb-item[data-tab="${tabId}"]`);
   if(btn) btn.classList.add('active');
-  const labels={dashboard:'Dashboard',filamentos:'Filamentos',produtos:'Catálogo',pedidos:'Pedidos',calculadora:'Precificar',historico:'Histórico',monitor:'Monitor',negocio:'Negócio'};
+  const labels={dashboard:'Dashboard',filamentos:'Filamentos',produtos:'Catálogo',pedidos:'Pedidos',calculadora:'Precificar',historico:'Histórico',monitor:'Monitor',negocio:'Negócio',oficina:'Oficina'};
   const lbl=document.getElementById('topbar-section-label');
   if(lbl) lbl.textContent=labels[tabId]||tabId;
 };
@@ -3284,6 +3316,7 @@ window.addEventListener('DOMContentLoaded',()=>{
 <script type="module" src="monitor-farm.js"></script>
 <script type="module" src="monitor-estoque.js"></script>
 <script type="module" src="negocio.js"></script>
+<script type="module" src="oficina.js"></script>
 
 <script>
 // ── SWITCH TAB + MOBILE MENU ──────────────────────────────
@@ -3296,7 +3329,7 @@ function switchTab(tabId, btn){
     const b=document.querySelector(`.sb-item[data-tab="${tabId}"]`);
     if(b) b.classList.add('active');
   }
-  const labels={dashboard:'Dashboard',filamentos:'Filamentos',produtos:'Catálogo',pedidos:'Pedidos',calculadora:'Precificar',historico:'Histórico',monitor:'Monitor',negocio:'Negócio'};
+  const labels={dashboard:'Dashboard',filamentos:'Filamentos',produtos:'Catálogo',pedidos:'Pedidos',calculadora:'Precificar',historico:'Histórico',monitor:'Monitor',negocio:'Negócio',oficina:'Oficina'};
   const lbl=document.getElementById('topbar-section-label');
   if(lbl) lbl.textContent=labels[tabId]||tabId;
   // Fechar sidebar no mobile

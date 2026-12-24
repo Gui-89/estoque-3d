@@ -13,7 +13,7 @@ const aviso = (m,t) => window.toast ? window.toast(m,t) : console.log(m);
 const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'');
 const produtos = () => window._produtos || [];
 const filamentos = () => window._filamentos || [];
-let pendentes = [], parar = null;
+let pendentes = [], parar = null, pararModelos = null, modelos = [];
 
 // Lembra qual produto cada arquivo gera (neste navegador)
 function lembrado(arquivo){ try{ return JSON.parse(localStorage.getItem('me-arquivos') || '{}')[arquivo]; }catch{ return null; } }
@@ -39,9 +39,14 @@ function preencherFilamentos(card){
   const prod = produtos().find(p => p._id === card.querySelector('[data-prod]').value);
   const pecas = Math.max(1, Number(card.querySelector('[data-pecas]').value) || 1);
   const parte = imp.resultado === 'FINISH' ? 1 : (imp.progresso || 0) / 100;
-  card.querySelector('[data-fils]').innerHTML = receitaDe(prod).map(r => `<div class="form-row">
+  // Sem receita no produto: usa o peso do modelo catalogado (mesa única), já para a mesa inteira
+  const modelo = modelos.find(m => m.placas === 1 && norm(m.nome) === norm(imp.arquivo));
+  const doModelo = !receitaDe(prod).some(r => r.gramas > 0) && modelo?.filamentos?.length;
+  const linhas = doModelo ? modelo.filamentos.map(f => ({ label:`${f.tipo} (do modelo)`, gramas:f.gramas })) : receitaDe(prod);
+  const vezes = doModelo ? 1 : pecas;
+  card.querySelector('[data-fils]').innerHTML = linhas.map(r => `<div class="form-row">
     <div class="form-group"><label>${esc(r.label || 'Filamento')}</label><select data-fil>${opcoes(filamentos().map(f => [f._id, `${f.cor} (${f.marca}) · ${f.qtd}${f.unidade || 'g'}`]), r.filId, 'escolha o filamento')}</select></div>
-    <div class="form-group"><label>Gramas usadas</label><input type="number" step="any" min="0" data-gramas value="${Number(((r.gramas || 0)*pecas*parte).toFixed(1))}"></div></div>`).join('');
+    <div class="form-group"><label>Gramas usadas</label><input type="number" step="any" min="0" data-gramas value="${Number(((r.gramas || 0)*vezes*parte).toFixed(1))}"></div></div>`).join('');
 }
 
 function render(){
@@ -66,7 +71,7 @@ function render(){
       </div>
       <div data-fils></div>
       <label style="display:flex;gap:8px;align-items:center;cursor:pointer;margin-bottom:8px"><input type="checkbox" data-baixar checked style="width:auto;margin:0"> Dar baixa no filamento (desmarque se o pedido já deu a baixa)</label>
-      <div class="card-actions"><button type="button" class="btn-sm btn-calc" data-registrar>✅ Registrar</button><button type="button" class="btn-sm btn-del" data-ignorar>Ignorar</button></div>`;
+      <div class="card-actions"><button type="button" class="btn-sm btn-calc" data-registrar>✅ Registrar</button><button type="button" class="btn-sm btn-delete" data-ignorar>Ignorar</button></div>`;
     lista.appendChild(card);
     preencherFilamentos(card);
   });
@@ -142,9 +147,10 @@ lista.addEventListener('click', async e => {
 });
 
 onAuthStateChanged(auth, user => {
-  parar?.(); parar = null;
+  parar?.(); pararModelos?.(); parar = pararModelos = null;
   pendentes = []; lista.innerHTML = '';
   if(!user) return;
+  pararModelos = onSnapshot(collection(db,'modelos'), s => { modelos = s.docs.map(d => d.data()); }, () => {});
   // Espera produtos e filamentos chegarem antes de montar os cartões
   const desenhar = (tentativas = 20) => (produtos().length || filamentos().length || !tentativas) ? render() : setTimeout(() => desenhar(tentativas-1), 500);
   parar = onSnapshot(query(collection(db,'impressoes'), where('registrada','==',false)), s => {

@@ -61,13 +61,14 @@ function renderModelos(){
   const q = norm($('of-busca').value);
   const lista = modelos.filter(m => norm(`${m.nome} ${m.pasta}`).includes(q));
   $('of-qtd-modelos').textContent = modelos.length;
-  $('of-modelos').innerHTML = lista.length ? lista.map(m => `<div class="item-card" style="opacity:1">
+  $('of-modelos').innerHTML = lista.length ? lista.slice(0,60).map(m => `<div class="item-card" style="opacity:1">
     ${m.miniatura ? `<img alt="" src="data:image/png;base64,${esc(m.miniatura)}" style="width:100%;height:130px;object-fit:contain">` : ''}
     <div class="item-name">${esc(m.nome)}</div>
-    <div class="item-sub">${m.pasta ? esc(m.pasta) + ' · ' : ''}${m.fatiado ? `⏱ ${tempo(m.tempoMin)} · ${Number(m.gramas) || 0} g${m.placas > 1 ? ` · ${m.placas} mesas` : ''}` : 'não fatiado: sem tempo e peso'}</div>
+    <div class="item-sub">${m.pasta ? esc(m.pasta) + ' · ' : ''}${m.fatiado ? `⏱ ${tempo(m.tempoMin)} · ${Number(m.gramas) || 0} g${m.placas > 1 ? ` · ${m.placas} mesas` : ''}` : m.medidas ? `STL · ${m.medidas.map(Number).join(' × ')} mm` : 'não fatiado: sem tempo e peso'}</div>
     <div class="item-unit-info">${resumoFilamento(m.filamentos || [], 1)}${custoDe(m) ? `<span>💰 filamento ≈ ${brl(custoDe(m))}</span>` : ''}</div>
     <div class="card-actions"><button type="button" class="btn-sm btn-calc" data-add-modelo="${esc(m.id)}">➕ Fila</button></div>
-  </div>`).join('') : '<div class="unit-hint">Nenhum modelo. Salve arquivos .3mf em glm-ponte\\modelos no computador da ponte.</div>';
+  </div>`).join('') + (lista.length > 60 ? `<div class="unit-hint">Mostrando 60 de ${lista.length}. Use a busca para achar os outros.</div>` : '')
+    : '<div class="unit-hint">Nenhum modelo. Confira a pasta configurada no computador da ponte.</div>';
 }
 
 function renderCarreteis(){

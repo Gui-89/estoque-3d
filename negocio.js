@@ -3,6 +3,7 @@ import { getApp } from "https://www.gstatic.com/firebasejs/9.22.0/firebase-app.j
 import { getFirestore, collection, doc, setDoc, onSnapshot }
   from "https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/9.22.0/firebase-auth.js";
+import { taxaShopee, precoPara, automatico } from './taxas.js';
 
 const app = getApp();
 const db = getFirestore(app);
@@ -84,8 +85,12 @@ function simular(){
   const desc = num('ng-sim-desc'), cupom = num('ng-sim-cupom');
   if(!(preco > 0) || perc >= 100) return $('ng-sim-res').innerHTML = '<div class="unit-hint">Informe o preço e o custo.</div>';
   const final = preco*(1 - desc/100);
-  const l = lucro(final, custo, perc, fixa) - cupom;
-  const minimo = (custo + fixa + cupom) / (1 - perc/100);
+  // Produto com taxa automática: a comissão acompanha a faixa do preço com desconto
+  const modo = produtos().find(x => x._id === $('ng-sim-prod').value)?.calcData?.taxaModo;
+  const t = automatico(modo) ? taxaShopee(final, modo) : { perc, fixa };
+  if(automatico(modo)){ $('ng-sim-perc').value = t.perc; $('ng-sim-fixa').value = t.fixa.toFixed(2); }
+  const l = lucro(final, custo, t.perc, t.fixa) - cupom;
+  const minimo = precoPara(custo + cupom, modo, perc, fixa);
   const descMax = Math.max(0, (1 - minimo/preco)*100);
   $('ng-sim-res').innerHTML = `<div class="item-unit-info">
     <span>Preço na promoção: <strong>${brl(final)}</strong></span>

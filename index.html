@@ -1286,12 +1286,13 @@ body{
       <div id="calculadora" class="section">
         <div class="dash-header"><h2>🧮 Calculadora de Preço</h2><p>Precifique com custo real por filamento e salve direto no estoque</p></div>
         <div class="calc-price-display">
-          <div class="calc-price-label">Preço Sugerido (editável)</div>
+          <div class="calc-price-label">Preço de Venda (editável)</div>
           <div class="calc-price-wrap">
-            <input type="number" id="calc-preco" value="0" oninput="calcAtualizarResumo()">
+            <input type="number" id="calc-preco" value="0" min="0" step="0.01" oninput="calcPrecoDigitado()">
             <button class="calc-copy-btn" onclick="calcCopiarPreco()" title="Copiar preço">📋</button>
           </div>
           <div id="calc-profit-badge" class="calc-profit-badge cpb-neutral">—</div>
+          <div id="calc-sugerido" class="unit-hint" style="display:none;margin-top:6px"><span></span> <button type="button" class="btn-sm btn-calc" onclick="calcUsarSugerido()">Usar sugerido</button></div>
         </div>
 
         <div class="card-form">
@@ -1342,7 +1343,7 @@ body{
           <h3>Precificação <span>/ margem e taxas</span></h3>
           <div class="form-group">
             <label>Margem de Lucro (%)</label>
-            <input type="number" id="calc-margem" value="100" min="0" oninput="calcAuto()">
+            <input type="number" id="calc-margem" value="100" min="0" oninput="calcUsarSugerido()">
             <div class="calc-preset-row">
               <button class="calc-preset-btn" onclick="calcSetMargem(0)">Custo</button>
               <button class="calc-preset-btn" onclick="calcSetMargem(30)">Atacado 30%</button>
@@ -1351,8 +1352,15 @@ body{
             </div>
           </div>
           <div class="form-row">
-            <div class="form-group"><label>Taxa Marketplace (%)</label><input type="number" id="calc-taxa-perc" value="0" min="0" oninput="calcAuto()"></div>
-            <div class="form-group"><label>Taxa Fixa (R$)</label><input type="number" id="calc-taxa-fixa" value="0" min="0" oninput="calcAuto()"></div>
+            <div class="form-group" style="flex-basis:100%"><label>Como calcular as taxas</label><select id="calc-taxa-modo" onchange="calcModoTaxa()">
+              <option value="shopee">Shopee automática (pela faixa de preço)</option>
+              <option value="shopee-alto">Shopee automática, CPF acima de 450 pedidos em 90 dias (+R$ 3)</option>
+              <option value="manual">Manual (digito os valores)</option>
+            </select></div>
+          </div>
+          <div class="form-row">
+            <div class="form-group"><label>Taxa Marketplace (%)</label><input type="number" id="calc-taxa-perc" value="0" min="0" step="any" oninput="calcAuto()" readonly></div>
+            <div class="form-group"><label>Taxa Fixa (R$)</label><input type="number" id="calc-taxa-fixa" value="0" min="0" step="any" oninput="calcAuto()" readonly></div>
           </div>
         </div>
 
@@ -1635,6 +1643,7 @@ import {
 import {
   getAuth, signInWithPopup, GoogleAuthProvider, signOut, onAuthStateChanged
 } from "https://www.gstatic.com/firebasejs/9.22.0/firebase-auth.js";
+import { taxaShopee, precoPara, automatico } from './taxas.js';
 
 const firebaseConfig = {
   apiKey: "AIzaSyDEWD_R8z5dFFEhRQ1bUUpk9CCo47a7RHA",
@@ -2088,6 +2097,11 @@ window.abrirCalculadoraComProduto = function(id){
   document.getElementById('calc-margem').value=cd.margem||p.margemLucro||100;
   document.getElementById('calc-taxa-perc').value=cd.taxaPerc||0;
   document.getElementById('calc-taxa-fixa').value=cd.taxaFixa||0;
+  const modo=cd.taxaModo||((cd.taxaPerc||cd.taxaFixa)?'manual':'shopee');
+  document.getElementById('calc-taxa-modo').value=modo;
+  document.getElementById('calc-taxa-perc').readOnly=automatico(modo);
+  document.getElementById('calc-taxa-fixa').readOnly=automatico(modo);
+  precoManual=p.precoVenda>0;
   document.getElementById('calc-img-url').value=p.img||'';
   if(p.precoVenda) document.getElementById('calc-preco').value=p.precoVenda.toFixed(2);
 
@@ -3107,25 +3121,23 @@ function calcBase(){
   return {material,energia,depreciacao,embalagem:vn('calc-embalagem'),mao:vn('calc-mao'),outros:vn('calc-outros'),manut:vn('calc-manut'),perdaValor,subtotal};
 }
 
+// Preço digitado à mão não é trocado quando custos ou taxas mudam
+let precoManual=false;
+const modoTaxa=()=>document.getElementById('calc-taxa-modo').value;
+
+function taxasDe(preco){
+  if(automatico(modoTaxa())) return taxaShopee(preco,modoTaxa());
+  return { perc:Number(document.getElementById('calc-taxa-perc').value)||0, fixa:Number(document.getElementById('calc-taxa-fixa').value)||0 };
+}
+function precoSugerido(c,margem){
+  const t=taxasDe(0);
+  return precoPara(c.subtotal*(1+margem/100),modoTaxa(),t.perc,t.fixa);
+}
+
 window.calcularPreco = function(){
-  const vn=id=>Number(document.getElementById(id).value)||0;
   const c=calcBase();
   if(c.subtotal<=0&&calcGetReceita().length===0){toast('⚠️ Adicione filamentos na receita para calcular','warn');return;}
-  const margemBase=c.subtotal*(1+(vn('calc-margem')/100));
-  const taxaPerc=vn('calc-taxa-perc')/100;
-  const taxaFixa=vn('calc-taxa-fixa');
-  const total=(margemBase/(taxaPerc>0?(1-taxaPerc):1))+taxaFixa;
-  document.getElementById('calc-preco').value=total.toFixed(2);
-  document.getElementById('calc-r-material').textContent=fmt(c.material);
-  document.getElementById('calc-r-energia').textContent=fmt(c.energia);
-  document.getElementById('calc-r-depreciacao').textContent=fmt(c.depreciacao);
-  document.getElementById('calc-r-perda').textContent=fmt(c.perdaValor);
-  document.getElementById('calc-r-subtotal').textContent=fmt(c.subtotal);
-  const taxaTotal=(total*taxaPerc)+taxaFixa;
-  if(taxaTotal>0){document.getElementById('calc-taxas-row').style.display='block';document.getElementById('calc-r-taxas').textContent=fmt(taxaTotal);}
-  else document.getElementById('calc-taxas-row').style.display='none';
-  document.getElementById('calc-r-custo-total').textContent=fmt(c.subtotal+taxaTotal);
-  document.getElementById('calc-r-lucro').textContent=fmt(total-c.subtotal-taxaTotal);
+  if(!precoManual) document.getElementById('calc-preco').value=precoSugerido(c,Number(document.getElementById('calc-margem').value)||0).toFixed(2);
   document.getElementById('calc-results-card').style.display='block';
   calcAtualizarResumo();
   calcAtualizarGrafico(c);
@@ -3133,26 +3145,51 @@ window.calcularPreco = function(){
 };
 
 window.calcAuto = function(){
-  if(calcGetReceita().length>0) calcularPreco();
+  if(calcGetReceita().length>0) calcularPreco(); else calcAtualizarResumo();
+};
+window.calcPrecoDigitado = function(){ precoManual=true; calcAtualizarResumo(); };
+window.calcUsarSugerido = function(){ precoManual=false; calcAuto(); };
+window.calcModoTaxa = function(){
+  const auto=automatico(modoTaxa());
+  document.getElementById('calc-taxa-perc').readOnly=auto;
+  document.getElementById('calc-taxa-fixa').readOnly=auto;
+  calcAuto();
 };
 
 window.calcAtualizarResumo = function(){
   const preco=Number(document.getElementById('calc-preco').value)||0;
   const c=calcBase();
-  const taxaPerc=Number(document.getElementById('calc-taxa-perc').value)||0;
-  const taxaFixa=Number(document.getElementById('calc-taxa-fixa').value)||0;
-  const taxaTotal=(preco*taxaPerc/100)+taxaFixa;
+  const t=taxasDe(preco);
+  if(automatico(modoTaxa())){
+    document.getElementById('calc-taxa-perc').value=preco>0?t.perc:0;
+    document.getElementById('calc-taxa-fixa').value=preco>0?t.fixa.toFixed(2):0;
+  }
+  const taxaTotal=preco>0?(preco*t.perc/100)+t.fixa:0;
   const custoTotal=c.subtotal+taxaTotal;
   const lucro=preco-custoTotal;
   const pct=preco>0?((lucro/preco)*100):0;
+  document.getElementById('calc-r-material').textContent=fmt(c.material);
+  document.getElementById('calc-r-energia').textContent=fmt(c.energia);
+  document.getElementById('calc-r-depreciacao').textContent=fmt(c.depreciacao);
+  document.getElementById('calc-r-perda').textContent=fmt(c.perdaValor);
+  document.getElementById('calc-r-subtotal').textContent=fmt(c.subtotal);
+  document.getElementById('calc-taxas-row').style.display=taxaTotal>0?'block':'none';
+  document.getElementById('calc-r-taxas').textContent=fmt(taxaTotal);
+  document.getElementById('calc-r-custo-total').textContent=fmt(custoTotal);
+  const elLucro=document.getElementById('calc-r-lucro');
+  elLucro.textContent=(lucro<0?'− ':'')+fmt(Math.abs(lucro));
+  elLucro.style.color=lucro<0?'var(--red)':'';
   const badge=document.getElementById('calc-profit-badge');
   if(preco<=0){badge.textContent='—';badge.className='calc-profit-badge cpb-neutral';}
   else if(pct>=25){badge.textContent=`✅ Margem ${pct.toFixed(1)}% — Ótimo`;badge.className='calc-profit-badge cpb-good';}
   else if(pct>=10){badge.textContent=`⚠️ Margem ${pct.toFixed(1)}% — Cuidado`;badge.className='calc-profit-badge cpb-warn';}
   else{badge.textContent=`🔴 Margem ${pct.toFixed(1)}% — Baixo`;badge.className='calc-profit-badge cpb-bad';}
+  const dica=document.getElementById('calc-sugerido');
+  dica.style.display=precoManual&&c.subtotal>0?'block':'none';
+  dica.querySelector('span').textContent=`Sugerido para a sua margem: ${fmt(precoSugerido(c,Number(document.getElementById('calc-margem').value)||0))}`;
 };
 
-window.calcSetMargem = function(v){document.getElementById('calc-margem').value=v;calcularPreco();};
+window.calcSetMargem = function(v){document.getElementById('calc-margem').value=v;precoManual=false;calcularPreco();};
 window.calcCopiarPreco = function(){
   const val=document.getElementById('calc-preco').value;
   navigator.clipboard.writeText(val).then(()=>toast(`✅ Preço copiado: ${fmt(Number(val))}`)).catch(()=>toast('Erro ao copiar','err'));
@@ -3174,12 +3211,11 @@ function calcGerarTabelaMargem(c){
   document.getElementById('calc-margem-card').style.display='block';
   const margens=[0,20,30,50,80,100,120,150,200];
   const margemAtual=Number(document.getElementById('calc-margem').value)||100;
-  const taxaPerc=(Number(document.getElementById('calc-taxa-perc').value)||0)/100;
-  const taxaFixa=Number(document.getElementById('calc-taxa-fixa').value)||0;
   const tbody=document.getElementById('calc-margem-body');tbody.innerHTML='';
   margens.forEach(m=>{
-    const preco=(c.subtotal*(1+m/100)/(taxaPerc>0?(1-taxaPerc):1))+taxaFixa;
-    const lucroR=preco-c.subtotal-(preco*taxaPerc)-taxaFixa;
+    const preco=precoSugerido(c,m);
+    const t=taxasDe(preco);
+    const lucroR=preco-c.subtotal-(preco*t.perc/100)-t.fixa;
     const lucroPct=preco>0?(lucroR/preco)*100:0;
     const isAtual=Math.abs(m-margemAtual)<0.01;
     const cls=lucroPct>=25?'calc-pct-good':lucroPct>=10?'calc-pct-warn':'calc-pct-bad';
@@ -3194,6 +3230,11 @@ window.resetarCalc = function(){
   document.getElementById('calc-maquina').value='2000';
   document.getElementById('calc-vida').value='5000';
   document.getElementById('calc-margem').value='100';
+  precoManual=false;
+  document.getElementById('calc-taxa-modo').value='shopee';
+  document.getElementById('calc-taxa-perc').readOnly=true;
+  document.getElementById('calc-taxa-fixa').readOnly=true;
+  document.getElementById('calc-sugerido').style.display='none';
   document.getElementById('calc-taxa-perc').value='0';
   document.getElementById('calc-taxa-fixa').value='0';
   document.getElementById('calc-preco').value='0';
@@ -3266,7 +3307,7 @@ window.salvarCalculadoraNoFirebase = async function(){
     perda:vn('calc-perda'),maquina:vn('calc-maquina'),vida:vn('calc-vida'),
     embalagem:vn('calc-embalagem'),mao:vn('calc-mao'),outros:vn('calc-outros'),
     manut:vn('calc-manut'),margem:vn('calc-margem'),
-    taxaPerc:vn('calc-taxa-perc'),taxaFixa:vn('calc-taxa-fixa')
+    taxaModo:modoTaxa(),taxaPerc:vn('calc-taxa-perc'),taxaFixa:vn('calc-taxa-fixa')
   };
 
   const imgUrl=document.getElementById('calc-img-url').value.trim();

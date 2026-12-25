@@ -102,3 +102,37 @@ export function oQueImprimir(vendas, produtos, vinculos, fila, hoje, cobrir = 14
     return { p, vendidos:n, estoque, naFila, sugerir: Math.ceil(n/30*cobrir) - estoque - naFila };
   }).filter(x => x.sugerir > 0).sort((a,b) => b.vendidos - a.vendidos);
 }
+
+// ── Resumo do Dashboard ────────────────────────────────
+export const somarDias = (iso, n) => diasAtras(iso, -n);
+
+// Um ponto por dia, do mais antigo até hoje
+export function serieDiaria(vendas, produtos, vinculos, hoje, dias){
+  const serie = Array.from({ length:dias }, (_,i) => ({ data:somarDias(hoje, i-dias+1), total:0, n:0, lucro:0 }));
+  const porData = new Map(serie.map(p => [p.data, p]));
+  for(const v of desde(vendas, hoje, dias)){
+    const p = porData.get(v.data);
+    p.n++;
+    p.total = cent(p.total + v.total);
+    p.lucro = cent(p.lucro + (analisar(v, produtos, vinculos).lucro || 0));
+  }
+  return serie;
+}
+
+export function resumo(vendas, produtos, vinculos, hoje, dias){
+  const lista = desde(vendas, hoje, dias);
+  const canais = new Map(), itens = new Map();
+  let total = 0, lucro = 0, base = 0, comLucro = 0;
+  for(const v of lista){
+    total += v.total;
+    canais.set(v.canal, cent((canais.get(v.canal) || 0) + v.total));
+    const a = analisar(v, produtos, vinculos);
+    if(a.lucro !== null){ lucro += a.lucro; base += v.base; comLucro++; }
+    for(const i of v.itens || []){
+      const nome = achar(i, produtos, vinculos)?.p.nome || i.nome;
+      itens.set(nome, (itens.get(nome) || 0) + i.qtd);
+    }
+  }
+  return { n:lista.length, total:cent(total), lucro:cent(lucro), comLucro, margem: base ? lucro/base*100 : null,
+    canais:[...canais], top:[...itens].sort((a,b) => b[1] - a[1]).slice(0,5) };
+}

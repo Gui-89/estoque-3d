@@ -978,6 +978,7 @@ body{
   .calc-action-row{flex-direction:column}
 }
 </style>
+<link rel="stylesheet" href="dashboard.css">
 </head>
 <body>
 
@@ -1122,6 +1123,8 @@ body{
       <!-- ══ DASHBOARD ══ -->
       <div id="dashboard" class="section active">
         <div class="dash-header"><h2>Visão Geral</h2><p>Resumo em tempo real do seu estúdio 3D</p></div>
+        <div id="painel-vendas"></div>
+        <div class="pv-topo"><h3>Estúdio <span>estoque e pedidos cadastrados aqui</span></h3></div>
         <div class="kpi-grid">
           <div class="kpi-card kpi-neon"><div class="kpi-icon">🧵</div><div class="kpi-label">Filamentos</div><div class="kpi-value" id="kpi-fil-total">—</div><div class="kpi-sub" id="kpi-fil-sub">carregando...</div></div>
           <div class="kpi-card kpi-blue"><div class="kpi-icon">📦</div><div class="kpi-label">Produtos</div><div class="kpi-value" id="kpi-prod-total">—</div><div class="kpi-sub" id="kpi-prod-sub">carregando...</div></div>
@@ -1135,8 +1138,8 @@ body{
 
         <!-- GRÁFICO -->
         <div class="dash-chart-panel">
-          <h4><span style="display:flex;align-items:center;gap:7px"><span style="width:2px;height:10px;background:var(--neon);border-radius:1px;display:inline-block"></span>Faturamento Mensal</span><span id="dash-chart-ano">—</span></h4>
-          <canvas id="dash-faturamento-chart" style="max-height:170px"></canvas>
+          <h4><span style="display:flex;align-items:center;gap:7px"><span style="width:2px;height:10px;background:var(--neon);border-radius:1px;display:inline-block"></span>Faturamento Mensal · pedidos internos</span><span id="dash-chart-ano">—</span></h4>
+          <div style="position:relative;height:220px"><canvas id="dash-faturamento-chart"></canvas></div>
           <div class="chart-summary-row">
             <div class="chart-summary-item green"><span>Melhor mês</span><strong id="chart-melhor-mes">—</strong></div>
             <div class="chart-summary-item amber"><span>Média mensal</span><strong id="chart-media-mes">—</strong></div>
@@ -2904,21 +2907,20 @@ function atualizarDashboard(){
   if(chartCanvas){
     if(_dashFatChart){_dashFatChart.destroy();_dashFatChart=null;}
     _dashFatChart=new Chart(chartCanvas.getContext('2d'),{
-      type:'bar',
+      type:'line',
       data:{
         labels:mesesLabels,
-        datasets:[
-          {label:'Faturado (R$)',data:fatPorMes,backgroundColor:fatPorMes.map((_,i)=>i===mesAtual?'rgba(255,107,53,0.7)':'rgba(255,107,53,0.2)'),borderColor:fatPorMes.map((_,i)=>i===mesAtual?'#ff6b35':'rgba(255,107,53,0.35)'),borderWidth:1,borderRadius:3},
-          {label:'Recebido (R$)',data:receitoPorMes,backgroundColor:'rgba(59,130,246,0.3)',borderColor:'rgba(59,130,246,0.5)',borderWidth:1,borderRadius:3},
-          {label:'Lucro Est. (R$)',data:lucroPorMes,backgroundColor:'rgba(0,255,163,0.2)',borderColor:'rgba(0,255,163,0.5)',borderWidth:1,borderRadius:3}
-        ]
+        datasets:[['Faturado (R$)',fatPorMes,'#d95926'],['Recebido (R$)',receitoPorMes,'#3987e5'],['Lucro Est. (R$)',lucroPorMes,'#199e70']].map(([label,data,cor])=>({
+          label,data,borderColor:cor,borderWidth:2,fill:true,cubicInterpolationMode:'monotone',pointRadius:0,pointHoverRadius:5,pointHoverBackgroundColor:cor,
+          backgroundColor:({chart})=>{const a=chart.chartArea;if(!a)return cor+'22';const g=chart.ctx.createLinearGradient(0,a.top,0,a.bottom);g.addColorStop(0,cor+'55');g.addColorStop(1,cor+'00');return g;}
+        }))
       },
       options:{
-        responsive:true,maintainAspectRatio:true,
+        responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},
         plugins:{legend:{labels:{color:'#8892a4',font:{size:11},padding:10,boxWidth:10}},tooltip:{callbacks:{label:ctx=>` ${ctx.dataset.label}: ${fmt(ctx.raw)}`}}},
         scales:{
           x:{ticks:{color:'#8892a4',font:{size:11}},grid:{color:'rgba(255,255,255,0.03)'}},
-          y:{ticks:{color:'#8892a4',font:{size:11},callback:v=>v>=1000?`${(v/1000).toFixed(1)}k`:v},grid:{color:'rgba(255,255,255,0.03)'}}
+          y:{beginAtZero:true,suggestedMax:100,ticks:{color:'#8892a4',font:{size:11},callback:v=>v>=1000?`${(v/1000).toFixed(1)}k`:v},grid:{color:'rgba(255,255,255,0.03)'}}
         }
       }
     });
@@ -3379,6 +3381,7 @@ window.addEventListener('DOMContentLoaded',()=>{
 <script type="module" src="oficina.js"></script>
 <script type="module" src="kits.js"></script>
 <script type="module" src="vendas.js"></script>
+<script type="module" src="dashboard.js"></script>
 
 <script>
 // ── SWITCH TAB + MOBILE MENU ──────────────────────────────

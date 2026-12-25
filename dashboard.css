@@ -1,0 +1,47 @@
+/* Visual do Dashboard (só dentro de #dashboard) */
+#dashboard .kpi-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+#dashboard .kpi-card{--c:#8892a4;border-radius:10px;background:linear-gradient(160deg,color-mix(in srgb,var(--c) 14%,#12151c),#12151c 65%);border-color:color-mix(in srgb,var(--c) 22%,transparent)}
+#dashboard .kpi-card::before{display:none}
+#dashboard .kpi-neon{--c:#00ffa3}#dashboard .kpi-blue{--c:#3b82f6}#dashboard .kpi-purple{--c:#a855f7}#dashboard .kpi-amber{--c:#f59e0b}
+#dashboard .kpi-red{--c:#ef4444}#dashboard .kpi-green{--c:#22c55e}#dashboard .kpi-teal{--c:#14b8a6}#dashboard .kpi-orange{--c:#ff6b35}
+#dashboard .kpi-value{font-size:28px;overflow-wrap:anywhere}
+#dashboard .kpi-icon{position:absolute;top:12px;right:14px;margin:0}
+#dashboard .dash-panel,#dashboard .dash-chart-panel{border-radius:10px;background:#12151c}
+
+.pv-topo{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.pv-topo h3{font-size:15px}.pv-topo h3 span{font-size:11px;color:var(--tx3);font-weight:400;margin-left:6px}
+.pv-periodo{display:flex;gap:4px;flex-wrap:wrap}
+.pv-periodo button{background:#12151c;border:1px solid var(--bdr2);color:var(--tx2);border-radius:6px;padding:6px 10px;font:12px var(--font-mono);cursor:pointer}
+.pv-periodo button.ativo{color:#fff;border-color:#3987e5;background:rgba(57,135,229,.22)}
+.pv-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:12px}
+.pv-stat{position:relative;overflow:hidden;border-radius:10px;padding:14px 16px 46px;border:1px solid color-mix(in srgb,var(--c) 28%,transparent);background:linear-gradient(160deg,color-mix(in srgb,var(--c) 18%,#12151c),#12151c 70%)}
+.pv-stat svg{position:absolute;left:0;right:0;bottom:0;width:100%;height:42px}
+.pv-nome{font:10px var(--font-mono);text-transform:uppercase;letter-spacing:1px;color:var(--tx2)}
+.pv-valor{font:600 26px var(--font-mono);color:var(--tx);margin-top:6px;overflow-wrap:anywhere}
+.pv-sub{font-size:11px;color:var(--tx2);margin-top:3px}
+.pv-grade{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:12px;margin-bottom:22px}
+.pv-painel{background:#12151c;border:1px solid var(--bdr);border-radius:10px;padding:14px 16px;min-width:0}
+.pv-painel h4{font:500 12px var(--font-ui);color:var(--tx);margin-bottom:12px}.pv-painel h4 small{color:var(--tx3);font-weight:400}
+.pv-grafico{position:relative;height:240px}
+.pv-rosca{position:relative;height:160px}
+#pv-centro{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none}
+#pv-centro strong{font:600 26px var(--font-mono)}#pv-centro span{font-size:11px;color:var(--tx2)}
+.pv-rosca canvas{position:relative;z-index:1}
+#pv-legenda{margin-top:12px;display:flex;flex-direction:column;gap:5px;font-size:12px}
+#pv-legenda>div{display:flex;align-items:center;gap:8px}
+#pv-legenda i{width:9px;height:9px;border-radius:2px;flex-shrink:0}
+#pv-legenda span{flex:1;min-width:0}#pv-legenda b{font:500 12px var(--font-mono)}#pv-legenda em{font:normal 11px var(--font-mono);color:var(--tx3);width:36px;text-align:right}
+.pv-barra{display:grid;grid-template-columns:minmax(0,38%) 1fr 34px;gap:10px;align-items:center;margin-bottom:9px;font-size:12px}
+.pv-barra span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pv-barra div{height:16px;background:#1e2330;border-radius:4px}
+.pv-barra i{display:block;height:100%;border-radius:0 4px 4px 0;background:linear-gradient(90deg,#1c4f8c,#3987e5 60%,#6fb1ff)}
+.pv-barra b{font:600 13px var(--font-mono);text-align:right}
+.pv-medidor{display:block;width:100%;max-width:240px;margin:0 auto 8px}
+.pv-pct{font:600 30px var(--font-mono);fill:var(--tx)}.pv-estado{font:11px var(--font-ui);fill:var(--tx2)}
+
+@media(max-width:900px){
+  #dashboard .kpi-grid,.pv-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .pv-grade{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:420px){.pv-valor,#dashboard .kpi-value{font-size:20px}}
+#dashboard .dash-chart-panel h4::before{display:none}

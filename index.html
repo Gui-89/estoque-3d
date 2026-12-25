@@ -1062,6 +1062,10 @@ body{
 
       <div class="sb-group">
         <div class="sb-group-label">Análise</div>
+        <button class="sb-item" data-tab="vendas" onclick="switchTab('vendas',this)">
+          <span class="si-icon">🛒</span>
+          <span class="si-label">Vendas</span>
+        </button>
         <button class="sb-item" data-tab="negocio" onclick="switchTab('negocio',this)">
           <span class="si-icon">📈</span>
           <span class="si-label">Negócio</span>
@@ -1440,6 +1444,19 @@ body{
         </dialog>
       </div>
 
+      <!-- ══ VENDAS ══ -->
+      <div id="vendas" class="section">
+        <style>#vendas .item-unit-info > span{display:block;margin-bottom:2px}</style>
+        <div class="dash-header"><h2>🛒 Vendas</h2><p>Pedidos da Bling cruzados com a sua precificadora</p></div>
+        <div class="unit-hint" style="margin-bottom:10px"><span id="vd-status"></span> <button type="button" class="btn-sm btn-edit" id="vd-atualizar">Atualizar agora</button></div>
+        <div class="card-form"><h3>Vendas por canal <span>/ valor e nº de pedidos</span></h3><div id="vd-canais"></div></div>
+        <div class="card-form"><h3>O que imprimir <span>/ para cobrir 14 dias</span></h3><div id="vd-imprimir"></div></div>
+        <div class="card-form"><h3>Lucro por pedido <span>/ 30 dias, antes do imposto da nota</span></h3><div id="vd-resumo"></div><div class="item-grid" id="vd-pedidos"></div></div>
+        <div class="card-form"><h3>Ligar itens aos produtos <span>/ para saber o custo</span></h3><div class="item-grid" id="vd-ligar"></div>
+          <details style="margin-top:10px"><summary>Ligações feitas</summary><div id="vd-feitas"></div></details></div>
+        <div class="card-form"><h3>Conferir tabela de taxas <span>/ Shopee, pedidos de um só produto, 90 dias</span></h3><div id="vd-taxas"></div></div>
+      </div>
+
       <!-- ══ NEGÓCIO ══ -->
       <div id="negocio" class="section">
         <style>#negocio .item-unit-info > span{display:block;margin-bottom:2px}</style>
@@ -1718,7 +1735,7 @@ window.goToTab = function(tabId){
   document.getElementById(tabId).classList.add('active');
   const btn=document.querySelector(`.sb-item[data-tab="${tabId}"]`);
   if(btn) btn.classList.add('active');
-  const labels={dashboard:'Dashboard',filamentos:'Filamentos',produtos:'Catálogo',pedidos:'Pedidos',calculadora:'Precificar',historico:'Histórico',monitor:'Monitor',negocio:'Negócio',oficina:'Oficina'};
+  const labels={dashboard:'Dashboard',filamentos:'Filamentos',produtos:'Catálogo',pedidos:'Pedidos',calculadora:'Precificar',historico:'Histórico',monitor:'Monitor',negocio:'Negócio',vendas:'Vendas',oficina:'Oficina'};
   const lbl=document.getElementById('topbar-section-label');
   if(lbl) lbl.textContent=labels[tabId]||tabId;
 };
@@ -3361,6 +3378,7 @@ window.addEventListener('DOMContentLoaded',()=>{
 <script type="module" src="negocio.js"></script>
 <script type="module" src="oficina.js"></script>
 <script type="module" src="kits.js"></script>
+<script type="module" src="vendas.js"></script>
 
 <script>
 // ── SWITCH TAB + MOBILE MENU ──────────────────────────────
@@ -3373,7 +3391,7 @@ function switchTab(tabId, btn){
     const b=document.querySelector(`.sb-item[data-tab="${tabId}"]`);
     if(b) b.classList.add('active');
   }
-  const labels={dashboard:'Dashboard',filamentos:'Filamentos',produtos:'Catálogo',pedidos:'Pedidos',calculadora:'Precificar',historico:'Histórico',monitor:'Monitor',negocio:'Negócio',oficina:'Oficina'};
+  const labels={dashboard:'Dashboard',filamentos:'Filamentos',produtos:'Catálogo',pedidos:'Pedidos',calculadora:'Precificar',historico:'Histórico',monitor:'Monitor',negocio:'Negócio',vendas:'Vendas',oficina:'Oficina'};
   const lbl=document.getElementById('topbar-section-label');
   if(lbl) lbl.textContent=labels[tabId]||tabId;
   // Fechar sidebar no mobile

@@ -40,11 +40,22 @@ function render(){
   const antes = $('ver').value;
   $('ver').innerHTML = '<option value="">Todos os nichos</option><option value="favoritos">⭐ Favoritos</option>' + nichos.map(n => `<option value="${esc(n.id)}">${esc(n.palavra)}</option>`).join('');
   $('ver').value = [...$('ver').options].some(o => o.value === antes) ? antes : '';
-  $('status').innerHTML = status
-    ? `Última coleta: ${new Date(status.em).toLocaleString('pt-BR')} · ${Number(status.feitos) || 0} nicho(s)${status.erro ? ` · <span class="neg">erro em ${esc(status.erro)}</span>` : ''}`
-    : 'Nenhuma coleta ainda. Ela precisa da ponte ligada e das credenciais de afiliado.';
+  renderStatus();
   lista();
 }
+
+// A ponte avisa o progresso; sem aviso há 6 minutos, considera que não está mais coletando
+function renderStatus(){
+  const p = status?.progresso;
+  const coletando = !!p && Date.now() - p.em < 6*60e3;
+  $('btn-parar').classList.toggle('oculto', !coletando);
+  if(coletando){ $('status').textContent = `⏳ Coletando ${p.n} de ${p.total}: ${p.palavra}…`; return; }
+  $('btn-parar').disabled = false;
+  $('status').innerHTML = status?.em
+    ? `Última coleta: ${new Date(status.em).toLocaleString('pt-BR')} · ${Number(status.feitos) || 0} nicho(s)${status.parada ? ' · parada por você' : ''}${status.erro ? ` · <span class="neg">erro em ${esc(status.erro)}</span>` : ''}`
+    : 'Nenhuma coleta concluída ainda. Ela precisa da ponte ligada e das credenciais de afiliado.';
+}
+setInterval(renderStatus, 30e3);
 
 function lista(){
   const ordem = $('ordem').value, favs = $('ver').value === 'favoritos';
@@ -76,6 +87,8 @@ $('btn-add').onclick = () => {
 $('btn-coletar').onclick = () => setDoc(doc(db,'radar','pedido'), { em:Date.now() })
   .then(() => { $('status').textContent = 'Pedido enviado à ponte…'; }).catch(falhou);
 $('btn-3d').onclick = () => setDoc(doc(db,'radar','config'), { palavras:arrayUnion(...NICHOS_3D) }, { merge:true }).catch(falhou);
+$('btn-parar').onclick = () => setDoc(doc(db,'radar','parar'), { em:Date.now() })
+  .then(() => { $('btn-parar').disabled = true; $('status').textContent = 'Parando…'; }).catch(falhou);
 $('nichos').onclick = e => {
   const p = e.target.dataset.tirar;
   if(!p || !confirm(`Remover o nicho "${p}" e o histórico dele?`)) return;

@@ -3,6 +3,9 @@ import { getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot, arrayUnio
   from "https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore.js";
 import { getAuth, onAuthStateChanged, signInWithPopup, GoogleAuthProvider } from "https://www.gstatic.com/firebasejs/9.22.0/firebase-auth.js";
 
+import { taxaShopee } from "../taxas.js";
+import { ritmo, classificar, tipo3d, NICHOS_3D } from "./radar-regras.js";
+
 const app = initializeApp({ apiKey:"AIzaSyDEWD_R8z5dFFEhRQ1bUUpk9CCo47a7RHA", authDomain:"estoque-3d.firebaseapp.com", projectId:"estoque-3d",
   storageBucket:"estoque-3d.firebasestorage.app", messagingSenderId:"970757670839", appId:"1:970757670839:web:cf41d4c9ad4acac96c0a32" });
 const db = getFirestore(app), auth = getAuth(app);
@@ -13,17 +16,13 @@ const brl = n => 'R$ ' + Number(n || 0).toLocaleString('pt-BR', { minimumFractio
 const idNicho = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
 let palavras = [], nichos = [], favoritos = {}, status = null, parar = [];
 
-// Vendas por dia: diferença entre o primeiro e o último dia guardados
-function porDia(i){
-  const h = i.h || [];
-  if(h.length < 2) return null;
-  const dias = (Date.parse(h.at(-1).d) - Date.parse(h[0].d))/864e5;
-  return dias > 0 ? Math.max(0, h.at(-1).v - h[0].v)/dias : null;
-}
+const SELO = { confirmado:'✅ Confirmado', quase:'🟡 Quase confirmado', observando:'👀 Observando' };
+const PESO = { confirmado:0, quase:1, observando:2 };
 function lucro(preco){
   const n = id => Number($(id).value) || 0;
   const custo = n('c-gramas')/1000*n('c-kg') + n('c-horas')*n('c-hora');
-  const l = preco*(1 - n('c-perc')/100) - n('c-fixa') - custo;
+  const t = taxaShopee(preco, 'shopee');
+  const l = preco*(1 - t.perc/100) - t.fixa - custo;
   return { l, hora: n('c-horas') > 0 ? l/n('c-horas') : null };
 }
 
@@ -48,19 +47,23 @@ function render(){
 }
 
 function lista(){
-  const ordem = $('ordem').value;
-  const itens = itensVisiveis().map(i => ({ ...i, dia:porDia(i), ...lucro(i.preco) }));
-  itens.sort((a,b) => ordem === 'lucro' ? b.l - a.l : ordem === 'vendas' ? b.vendas - a.vendas : (b.dia ?? -1) - (a.dia ?? -1) || b.vendas - a.vendas);
-  const precos = itens.map(i => i.preco).filter(Boolean).sort((a,b) => a-b);
-  $('resumo').textContent = precos.length ? `${itens.length} anúncios · preço de ${brl(precos[0])} a ${brl(precos.at(-1))}, mediana ${brl(precos[Math.floor(precos.length/2)])} · ${new Set(itens.map(i => i.loja)).size} lojas` : '';
+  const ordem = $('ordem').value, favs = $('ver').value === 'favoritos';
+  const cfg = { min:Number($('f-min').value) || 0, max:Number($('f-max').value) || Infinity, recentes:$('f-recentes').checked };
+  const todos = itensVisiveis().map(i => ({ ...i, ...ritmo(i), tipo:tipo3d(i.nome), classe:classificar(i, cfg), ...lucro(i.preco) }));
+  const itens = favs ? todos : todos.filter(i => i.classe && ($('f-tudo').checked || i.tipo !== 'não parece'));
+  itens.sort((a,b) => ordem === 'lucro' ? b.l - a.l : ordem === 'vendas' ? (b.mes ?? -1) - (a.mes ?? -1) || b.vendas - a.vendas
+    : (PESO[a.classe] ?? 3) - (PESO[b.classe] ?? 3) || (a.tipo === 'feito em 3D' ? 0 : 1) - (b.tipo === 'feito em 3D' ? 0 : 1) || b.vendas - a.vendas);
+  const conta = c => itens.filter(i => i.classe === c).length;
+  $('resumo').textContent = `${itens.length} de ${todos.length} anúncios · ${conta('confirmado')} confirmados, ${conta('quase')} quase, ${conta('observando')} em observação`;
   $('lista').innerHTML = itens.slice(0,100).map(i => `<div class="item">
     ${web(i.img) ? `<img src="${web(i.img)}" alt="" loading="lazy">` : '<span></span>'}
     <div><a href="${web(i.link)}" target="_blank" rel="noopener">${esc(i.nome)}</a>
-      <div class="num">${brl(i.preco)} · ${Number(i.vendas).toLocaleString('pt-BR')} vendidos · ★ ${Number(i.nota).toFixed(1)} · ${esc(i.loja)}</div>
-      <div class="num">${i.dia === null ? 'tendência: coletando' : `<span class="${i.dia >= 3 ? 'alta' : ''}">${i.dia >= 3 ? '🔥 ' : ''}${i.dia.toFixed(1)} vendas/dia</span>`}
+      <div class="num">${SELO[i.classe] || 'Fora do critério hoje'} · ${i.tipo === 'feito em 3D' ? '🖨️ feito em 3D' : i.tipo === 'avaliar' ? '🤔 ver se dá para imprimir' : 'não parece imprimível'}</div>
+      <div class="num">${brl(i.preco)} · ${Number(i.vendas).toLocaleString('pt-BR')} vendidos no total · ★ ${Number(i.nota).toFixed(1)} · ${esc(i.loja)}</div>
+      <div class="num">${i.mes === null ? 'ritmo: medindo' : `<span class="alta">~${Math.round(i.mes)}/mês</span> (${i.dias} dia(s) medidos)`}
         · com seus custos: <span class="${i.l < 0 ? 'neg' : 'alta'}">${brl(i.l)}${i.hora === null ? '' : ` (${brl(i.hora)}/h)`}</span></div></div>
     <button class="sec" data-fav="${esc(i.id)}">${favoritos[i.id] ? '⭐ Salvo' : '☆ Salvar'}</button>
-  </div>`).join('') || '<div class="caixa num">Nada para mostrar ainda.</div>';
+  </div>`).join('') || '<div class="caixa num">Nada dentro do critério ainda. Adicione nichos e deixe a ponte coletar por alguns dias.</div>';
 }
 
 const falhou = e => { $('status').textContent = 'Erro: ' + e.message; };
@@ -72,6 +75,7 @@ $('btn-add').onclick = () => {
 };
 $('btn-coletar').onclick = () => setDoc(doc(db,'radar','pedido'), { em:Date.now() })
   .then(() => { $('status').textContent = 'Pedido enviado à ponte…'; }).catch(falhou);
+$('btn-3d').onclick = () => setDoc(doc(db,'radar','config'), { palavras:arrayUnion(...NICHOS_3D) }, { merge:true }).catch(falhou);
 $('nichos').onclick = e => {
   const p = e.target.dataset.tirar;
   if(!p || !confirm(`Remover o nicho "${p}" e o histórico dele?`)) return;
@@ -84,8 +88,8 @@ $('lista').onclick = e => {
   (favoritos[id] ? deleteDoc(doc(db,'radar_favoritos',id))
     : setDoc(doc(db,'radar_favoritos',id), { nome:i.nome, preco:i.preco, vendas:i.vendas, nota:i.nota, loja:i.loja, img:i.img, link:i.link, h:i.h })).catch(falhou);
 };
-['ver','ordem'].forEach(id => $(id).addEventListener('change', lista));
-['c-gramas','c-horas','c-kg','c-hora','c-perc','c-fixa'].forEach(id => {
+['ver','ordem','f-min','f-max','f-recentes','f-tudo'].forEach(id => $(id).addEventListener('change', lista));
+['c-gramas','c-horas','c-kg','c-hora'].forEach(id => {
   try{ $(id).value = localStorage.getItem('radar-' + id) ?? $(id).value; }catch{ /* sem armazenamento */ }
   $(id).addEventListener('input', () => { try{ localStorage.setItem('radar-' + id, $(id).value); }catch{ /* só não lembra */ } lista(); });
 });

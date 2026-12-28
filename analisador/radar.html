@@ -23,6 +23,14 @@ button.sec{background:#1a2235;color:#e2e8f0}
 .neg{color:#f43f5e}
 .oculto{display:none}
 @media(max-width:600px){.item{grid-template-columns:56px 1fr}.item img{width:56px;height:56px}.item>button{grid-column:2;justify-self:start}}
+  .abas{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
+  .abas button{opacity:.55}
+  .abas button.ativa{opacity:1}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+  .chip{border:1px solid currentColor;border-radius:999px;padding:2px 9px;font-size:.85em;opacity:.65}
+  .chip.falta{opacity:1;font-weight:700}
+  .cartao input,.cartao select{max-width:100%}
+  .cartao .linha>div{min-width:0}
 </style>
 </head>
 <body>
@@ -43,6 +51,12 @@ button.sec{background:#1a2235;color:#e2e8f0}
     <div id="nichos" class="linha" style="margin-top:10px"></div>
     <div id="status" class="num" style="margin-top:8px"></div>
   </div>
+  <nav class="abas">
+    <button data-aba="garimpo">🔎 Garimpo</button>
+    <button data-aba="meus">📦 Meus produtos</button>
+    <button data-aba="testes">🧪 Testes</button>
+  </nav>
+  <div id="aba-garimpo">
   <div class="caixa">
     <div class="linha">
       <div><label>Vendas por mês, de</label><input type="number" id="f-min" min="0" value="100" style="width:100px"></div>
@@ -63,11 +77,29 @@ button.sec{background:#1a2235;color:#e2e8f0}
   </div>
   <div class="linha" style="margin-bottom:12px">
     <div><label>Ver</label><select id="ver"></select></div>
-    <div><label>Ordenar por</label><select id="ordem"><option value="alta">Melhores para garimpar</option><option value="vendas">Vendas por mês</option><option value="lucro">Maior lucro</option></select></div>
+    <div><label>Ordenar por</label><select id="ordem"><option value="nota">Nota de oportunidade</option><option value="alta">Mais confirmados</option><option value="vendas">Vendas por mês</option><option value="lucro">Maior lucro</option></select></div>
     <div id="resumo" class="num"></div>
   </div>
   <div id="lista"></div>
+  </div>
+  <div id="aba-meus" class="oculto">
+    <div class="caixa">
+      <div class="linha">
+        <div style="flex:1;min-width:200px"><label>Acompanhar um produto meu</label><select id="meu-novo" style="width:100%"></select></div>
+        <button id="btn-meu-add">Acompanhar</button>
+        <button id="btn-meu-coletar" class="sec">Coletar só meus produtos</button>
+      </div>
+      <div style="margin-top:8px"><label>Nome da minha loja na Shopee (para não comparar comigo mesmo)</label><input id="minha-loja" maxlength="60" style="width:100%;max-width:320px"></div>
+      <div id="meu-aviso" class="num" style="margin-top:8px"></div>
+    </div>
+    <div id="meus"></div>
+  </div>
+  <div id="aba-testes" class="oculto">
+    <div class="caixa num">Cada teste dura 14 dias. Imprima poucas unidades, publique, marque "Publiquei hoje" e ligue ao produto do estoque para as vendas da Bling contarem sozinhas.</div>
+    <div id="testes"></div>
+  </div>
 </main>
 <script type="module" src="radar.js"></script>
+<script type="module" src="meus.js"></script>
 </body>
 </html>

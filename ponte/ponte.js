@@ -8,6 +8,7 @@ import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { juntar, resumir, montarComando } from './estado.js';
 import { listarArquivos, enviarEImprimir } from './arquivos.js';
+import { iniciarAlertas } from './alertas.js';
 
 const PASTA = process.env.GLM_PONTE_DIR || join(homedir(), 'glm-ponte');
 const ler = nome => {
@@ -124,3 +125,6 @@ db.collection('comandos_farm').onSnapshot(snap => {
 }, e => log('Erro ao ouvir comandos:', e.message));
 
 log(`Ponte iniciada com ${impressoras.size} impressora(s)`);
+
+// Avisos do Radar no celular (só liga se houver "telegram" no config.json)
+try{ iniciarAlertas({ db, config, log }); }catch(e){ log('Avisos do Radar não iniciaram:', e.message); }

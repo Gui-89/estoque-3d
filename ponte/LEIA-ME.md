@@ -26,3 +26,13 @@ Se o envio funcionar mas a impressão não começar, acrescente `"urlBase": "fil
 
 ## Comandos
 Em firmware recente, a Bambu pode recusar comandos fora do aplicativo dela. Se o status aparecer mas um comando não funcionar, será preciso ativar Modo LAN + Modo Desenvolvedor na impressora. Isso desliga a nuvem e o Bambu Handy.
+
+## Avisos do Radar no celular (Telegram)
+A ponte avisa quando um anúncio entra nos critérios do Radar (ritmo confirmado em 7 dias ou mais) e quando um favorito seu esfria. É opcional.
+1. No Telegram, converse com **@BotFather**, envie `/newbot`, escolha um nome e guarde o **token** que ele devolver.
+2. Abra uma conversa com o seu bot novo e envie qualquer mensagem (ex.: "oi").
+3. No navegador, abra `https://api.telegram.org/botSEU_TOKEN/getUpdates` e copie o número que aparece em `"chat":{"id":...}`.
+4. No `config.json`, acrescente (veja o `config.exemplo.json`): `"telegram": { "token": "...", "chatId": "..." }`. Em `"radar"` ficam as vendas por mês mínimas e máximas dos critérios (padrão 100 e 150).
+5. Reinicie a ponte. Na primeira vez ela manda uma mensagem "Avisos do Radar ligados" e marca o que já existia, para só avisar das novidades.
+
+O token dá controle do seu bot: guarde só no `config.json` deste computador, como o código das impressoras.

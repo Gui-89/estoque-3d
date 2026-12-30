@@ -639,3 +639,8 @@ input::placeholder, textarea::placeholder { color: var(--text3); }
   .scores-row { gap: 8px; }
   .discovery-grid { grid-template-columns: 1fr; }
 }
+
+/* Origem dos números: Radar = medido na Shopee · IA = estimativa da IA */
+.fonte{display:inline-block;font-size:9px;font-weight:700;letter-spacing:.3px;padding:1px 5px;border-radius:6px;margin-left:3px;vertical-align:middle;text-transform:uppercase}
+.fonte.radar{background:rgba(56,189,248,.15);color:#38bdf8}
+.fonte.ia{background:rgba(167,139,250,.15);color:#a78bfa}

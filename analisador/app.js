@@ -16,6 +16,8 @@ let selectedVol   = 0;
 let config        = {};
 let custos        = {};
 let discoveryData = [];
+let radarCfg = {}, filamentosGLM = [], radarItens = null, scoutMod = null, analiseAtual = null;
+const scout = async () => scoutMod || (scoutMod = await import("./scout-regras.js"));
 
 // ── AUTH ───────────────────────────────────────────────────────
 psAuth.onAuthStateChanged(user => {
@@ -34,6 +36,7 @@ psAuth.onAuthStateChanged(user => {
     loadConfig();
     loadProdutos();
     checkApiStatus();
+    carregarBaseGLM();
   } else {
     currentUser = null;
     document.getElementById("login-screen").classList.remove("hidden");
@@ -88,9 +91,6 @@ function loadConfig() {
 function preencherConfig() {
   if (config.minVendas !== undefined) document.getElementById("cfg-min-vendas").value = config.minVendas;
   if (config.minScore  !== undefined) document.getElementById("cfg-min-score").value  = config.minScore;
-  if (custos.filamento !== undefined) document.getElementById("cfg-filamento").value  = custos.filamento;
-  if (custos.energia   !== undefined) document.getElementById("cfg-energia").value    = custos.energia;
-  if (custos.maoObra   !== undefined) document.getElementById("cfg-mao-obra").value   = custos.maoObra;
   if (custos.margemMin !== undefined) document.getElementById("cfg-margem-min").value = custos.margemMin;
   // Carregar key salva
   const savedKey = localStorage.getItem("ps_api_key");
@@ -105,12 +105,9 @@ function salvarConfig() {
 }
 
 function salvarCustos() {
-  custos.filamento = parseFloat(document.getElementById("cfg-filamento").value) || 80;
-  custos.energia   = parseFloat(document.getElementById("cfg-energia").value)   || 1.5;
-  custos.maoObra   = parseFloat(document.getElementById("cfg-mao-obra").value)  || 25;
-  custos.margemMin = parseFloat(document.getElementById("cfg-margem-min").value)|| 40;
+  custos.margemMin = parseFloat(document.getElementById("cfg-margem-min").value) || 40;
   saveConfigToFirestore();
-  showToast("✅ Custos salvos", "success");
+  showToast("✅ Margem mínima salva", "success");
 }
 
 function salvarApiKey() {
@@ -129,6 +126,37 @@ function saveConfigToFirestore() {
   if (!currentUser) return;
   psDB.collection("users").doc(currentUser.uid).collection("config").doc("settings")
     .set({ filtros: config, custos: custos }, { merge: true });
+}
+
+// ── BASE COMPARTILHADA COM O GLM STUDIO ────────────────────────
+// Custos e filamentos ficam no banco do estoque (glmDB) e são os mesmos do Radar e da Calculadora.
+function carregarBaseGLM() {
+  radarCfg = {}; filamentosGLM = []; radarItens = null;
+  Promise.all([
+    glmDB.collection("radar").doc("custos").get().then(d => { radarCfg = d.data() || {}; }),
+    glmDB.collection("filamentos").get().then(s => { filamentosGLM = s.docs.map(d => d.data()); })
+  ]).catch(e => console.warn("PrintScout: não li os custos do GLM Studio:", e.message))
+    .finally(preencherCustosResumo);
+}
+
+async function itensDoRadar() {
+  if (radarItens) return radarItens;
+  const snap = await glmDB.collection("radar_nichos").get();
+  radarItens = [...new Map(snap.docs.flatMap(d => d.data().itens || []).map(i => [i.id, i])).values()];
+  return radarItens;
+}
+
+async function preencherCustosResumo() {
+  const el = document.getElementById("custos-resumo");
+  if (!el) return;
+  try {
+    const S = await scout();
+    const { configurar, precoKgDe } = await import("../custos-regras.js");
+    const c = configurar(radarCfg), kg = precoKgDe(c, filamentosGLM, "");
+    el.innerHTML = `Filamento <strong>R$ ${kg.toFixed(2).replace(".", ",")}/kg</strong> ${c.precoKg > 0 ? "(digitado)" : "(média dos carretéis)"} · energia <strong>R$ ${c.kwh}/kWh</strong> a ${c.potenciaW} W · impressora R$ ${c.maquina} em ${c.vidaH} h · extras por peça R$ ${(c.embalagem + c.mao + c.outros + c.manut).toFixed(2).replace(".", ",")} · perda ${c.perdaPct}%`;
+  } catch (e) {
+    el.textContent = "Não consegui ler os custos do GLM Studio agora.";
+  }
 }
 
 // ── API STATUS ─────────────────────────────────────────────────
@@ -151,7 +179,7 @@ function testarChaveGemini() {
   const key = localStorage.getItem("ps_api_key");
   if (!key) { showToast("Salve a chave primeiro", "error"); return; }
   showToast("🔍 Testando chave...");
-  callGemini("Responda apenas: OK", key)
+  callGemini("Responda apenas: OK", key, { json: false })
     .then(r => {
       const el = document.getElementById("cfg-key-status");
       el.textContent = "✅ Chave válida! Resposta: " + r.substring(0, 60);
@@ -173,19 +201,39 @@ function limparCacheModelos() {
 }
 
 // ── GEMINI API ─────────────────────────────────────────────────
-async function callGemini(prompt, apiKey) {
+const MODELOS_RESERVA = ["gemini-flash-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro"];
+
+// Pergunta ao Google quais modelos Flash estáveis existem hoje (guarda por 24 h); se falhar, usa a lista de reserva
+async function listarModelos(key) {
+  try {
+    const c = JSON.parse(localStorage.getItem("ps_model_cache") || "null");
+    if (c && Date.now() - c.em < 864e5 && c.lista?.length) return c.lista;
+  } catch { /* cache inválido: ignora */ }
+  try {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=${key}`);
+    if (!res.ok) throw new Error("lista indisponível");
+    const data = await res.json();
+    const novos = (data.models || [])
+      .filter(m => (m.supportedGenerationMethods || []).includes("generateContent"))
+      .map(m => m.name.replace(/^models\//, ""))
+      .filter(n => /^gemini-\d+(\.\d+)?-flash$/.test(n))          // Flash estável: sem preview, lite, imagem ou áudio
+      .sort((a, b) => parseFloat(b.match(/\d+(\.\d+)?/)[0]) - parseFloat(a.match(/\d+(\.\d+)?/)[0]))
+      .slice(0, 3);
+    const lista = [...new Set([...novos, ...MODELOS_RESERVA])];
+    localStorage.setItem("ps_model_cache", JSON.stringify({ em: Date.now(), lista }));
+    return lista;
+  } catch {
+    return MODELOS_RESERVA;
+  }
+}
+
+async function callGemini(prompt, apiKey, opts = {}) {
   const key = apiKey || localStorage.getItem("ps_api_key");
   if (!key) throw new Error("Chave de API Gemini não configurada. Vá em Configurações.");
-
-  const models = [
-    "gemini-2.0-flash",
-    "gemini-1.5-flash",
-    "gemini-1.5-pro",
-    "gemini-pro"
-  ];
+  const json = opts.json !== false;
 
   let lastErr;
-  for (const model of models) {
+  for (const model of await listarModelos(key)) {
     try {
       const res = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`,
@@ -194,23 +242,28 @@ async function callGemini(prompt, apiKey) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { temperature: 0.7, maxOutputTokens: 2048 }
+            // Modelos novos gastam parte do limite "pensando": 8192 evita o JSON vir cortado
+            generationConfig: { temperature: 0.4, maxOutputTokens: 8192, ...(json ? { responseMimeType: "application/json" } : {}) }
           })
         }
       );
       if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.error?.message || "Erro " + res.status);
+        const err = await res.json().catch(() => ({}));
+        throw new Error(`${res.status}: ${err.error?.message || "erro"}`);
       }
       const data = await res.json();
-      return data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+      const cand = data.candidates?.[0];
+      const texto = (cand?.content?.parts || []).filter(p => !p.thought).map(p => p.text || "").join("");
+      if (!texto && cand?.finishReason === "MAX_TOKENS") throw new Error("A resposta da IA foi cortada. Tente de novo.");
+      return texto;
     } catch (e) {
       lastErr = e;
-      // Se for erro de modelo não encontrado, tenta o próximo
-      if (e.message.includes("404") || e.message.includes("not found")) continue;
+      // Modelo que não existe, sem cota ou sobrecarregado: tenta o próximo
+      if (/^(404|429|500|503)\b|not found|quota|overloaded/i.test(e.message)) continue;
       throw e;
     }
   }
+  localStorage.removeItem("ps_model_cache");
   throw lastErr || new Error("Nenhum modelo Gemini disponível");
 }
 
@@ -256,17 +309,18 @@ async function buscarNicho() {
   loader.classList.remove("hidden");
   btn.disabled = true;
 
-  const platFilter = selectedPlat !== "Todas" ? `Foco na plataforma ${selectedPlat}.` : "Considere Shopee, TikTok Shop e Mercado Livre.";
-  const volFilter  = selectedVol > 0 ? `Apenas produtos com estimativa de ${selectedVol}+ vendas/dia.` : "";
   const focoExtra  = foco ? `Foco específico dentro do nicho: "${foco}".` : "";
+  const ano = new Date().getFullYear();
 
-  const prompt = `Você é um especialista em e-commerce brasileiro e impressão 3D FDM.
-Analise o nicho "${selectedNiche}" e retorne os 8 produtos mais vendidos/tendência no mercado brasileiro de e-commerce em 2024-2025 que TAMBÉM têm alto potencial para impressão 3D.
-${platFilter} ${volFilter} ${focoExtra}
+  const prompt = `Você é um especialista em impressão 3D FDM e em e-commerce brasileiro (${ano}).
+Liste 8 IDEIAS de produtos do nicho "${selectedNiche}" que os brasileiros costumam procurar em marketplaces e que dão para imprimir em 3D.
+${focoExtra}
 
-Para cada produto, avalie a viabilidade para produção em impressão 3D FDM doméstica/semi-industrial.
+IMPORTANTE: não informe vendas, preços nem margens. Você não tem acesso a esses dados; eles são medidos por outra ferramenta (o Radar).
+Seu papel é avaliar a viabilidade de imprimir: dificuldade, tempo e filamento estimados, e ajudar com título e palavras-chave.
+O "nome" deve ser como o cliente procura (ex.: "Suporte de parede para controle de videogame").
 
-Retorne APENAS um JSON válido, sem markdown, sem texto extra, neste formato exato:
+Retorne APENAS um JSON válido, sem markdown, neste formato exato:
 {
   "nicho": "${selectedNiche}",
   "produtos": [
@@ -274,32 +328,29 @@ Retorne APENAS um JSON válido, sem markdown, sem texto extra, neste formato exa
       "rank": 1,
       "nome": "Nome do produto",
       "descricao": "Descrição curta de 1 linha",
-      "plataforma": "Shopee|TikTok Shop|Mercado Livre|Todas",
-      "vendas_dia_est": 850,
-      "preco_medio": 35.90,
-      "margem_est": 62,
-      "score_mercado": 8.5,
       "score_printabilidade": 9.0,
-      "score_concorrencia": 7.0,
-      "veredicto": "PRODUZIR|AVALIAR|EVITAR",
-      "motivo_veredicto": "Frase curta explicando o veredicto",
       "tempo_impressao_h": 2.5,
       "filamento_g": 45,
       "material": "PLA|PETG|ABS|TPU",
+      "titulo_sugerido": "Título de anúncio com até 90 caracteres",
       "keywords": ["keyword1", "keyword2", "keyword3", "keyword4"],
-      "pros": ["Pro 1", "Pro 2", "Pro 3"],
+      "pros": ["Pro 1", "Pro 2"],
       "contras": ["Contra 1", "Contra 2"]
     }
   ]
 }
 
-Seja realista com as estimativas. O score_printabilidade avalia quão fácil é imprimir em 3D com boa qualidade vendável.
-Veredicto: PRODUZIR (score geral ≥7.5), AVALIAR (5-7.4), EVITAR (<5).`;
+score_printabilidade (0 a 10) diz quão fácil é imprimir com boa qualidade para vender (sem suportes difíceis, sem partes finas, sem acabamento complicado).`;
 
   try {
     const raw  = await callGemini(prompt);
     const json = extractJSON(raw);
-    discoveryData = json.produtos || [];
+    discoveryData = await enriquecerComRadar(json.produtos || []);
+    if (selectedVol > 0) {
+      // O filtro de vendas só vale para quem tem medida; sem dados no Radar, continua na lista marcado como tal
+      discoveryData = discoveryData.filter(p => p.vendas_dia_est === null || p.vendas_dia_est >= selectedVol);
+    }
+    json.produtos = discoveryData;
 
     renderDiscovery(json);
     document.getElementById("discovery-section").classList.remove("hidden");
@@ -312,6 +363,14 @@ Veredicto: PRODUZIR (score geral ≥7.5), AVALIAR (5-7.4), EVITAR (<5).`;
     loader.classList.add("hidden");
     btn.disabled = false;
   }
+}
+
+async function enriquecerComRadar(produtos) {
+  const S = await scout();
+  let itens = [];
+  try { itens = await itensDoRadar(); }
+  catch (e) { showToast("Não consegui ler o Radar: os números de mercado ficam sem dados", "error"); console.warn(e); }
+  return S.enriquecer(produtos, { itens, custos: radarCfg, filamentos: filamentosGLM });
 }
 
 function extractJSON(text) {
@@ -328,45 +387,46 @@ function extractJSON(text) {
 function renderDiscovery(data) {
   const grid  = document.getElementById("discovery-grid");
   const title = document.getElementById("discovery-title");
-  title.textContent = `${data.produtos.length} produtos encontrados em "${data.nicho}"`;
+  title.textContent = `${data.produtos.length} ideias em "${data.nicho}"`;
+  const sc  = v => (v === null || v === undefined || isNaN(v)) ? "—" : Number(v).toFixed(1);
+  const cor = v => (v === null || v === undefined || isNaN(v)) ? "var(--text3)" : v >= 8 ? "var(--green)" : v >= 6 ? "var(--yellow)" : "var(--red)";
+  const radar = '<span class="fonte radar" title="Medido pelo Radar na Shopee">Radar</span>';
+  const ia    = '<span class="fonte ia" title="Estimativa da IA, não é dado de mercado">IA</span>';
 
-  grid.innerHTML = data.produtos.map((p, i) => {
-    const scoreColor = s => s >= 8 ? "var(--green)" : s >= 6 ? "var(--yellow)" : "var(--red)";
-    return `
+  grid.innerHTML = data.produtos.map((p, i) => `
     <div class="discovery-card ${p.veredicto}" onclick="abrirAnalise(${i})">
       <div class="dc-header">
         <span class="dc-rank">#${p.rank || i+1}</span>
         <span class="verdict-badge ${p.veredicto}">${verdictEmoji(p.veredicto)} ${p.veredicto}</span>
       </div>
       <div class="dc-nome">${p.nome}</div>
-      <div class="dc-desc">${p.descricao}</div>
+      <div class="dc-desc">${p.descricao || ""}</div>
       <div class="dc-scores">
         <div class="dc-score-item">
-          <div class="dc-score-val" style="color:${scoreColor(p.score_mercado)}">${p.score_mercado.toFixed(1)}</div>
-          <div class="dc-score-lbl">Mercado</div>
+          <div class="dc-score-val" style="color:${cor(p.score_mercado)}">${sc(p.score_mercado)}</div>
+          <div class="dc-score-lbl">Mercado ${radar}</div>
         </div>
         <div class="dc-score-item">
-          <div class="dc-score-val" style="color:${scoreColor(p.score_printabilidade)}">${p.score_printabilidade.toFixed(1)}</div>
-          <div class="dc-score-lbl">Printab.</div>
+          <div class="dc-score-val" style="color:${cor(p.score_printabilidade)}">${sc(p.score_printabilidade)}</div>
+          <div class="dc-score-lbl">Printab. ${ia}</div>
         </div>
         <div class="dc-score-item">
-          <div class="dc-score-val" style="color:${scoreColor(p.score_concorrencia)}">${p.score_concorrencia.toFixed(1)}</div>
-          <div class="dc-score-lbl">Concorr.</div>
+          <div class="dc-score-val" style="color:${cor(p.score_concorrencia)}">${sc(p.score_concorrencia)}</div>
+          <div class="dc-score-lbl">Concorr. ${radar}</div>
         </div>
       </div>
       <div class="dc-stats">
-        <span class="dc-stat">📦 ~${fmtNum(p.vendas_dia_est)}/dia</span>
-        <span class="dc-stat">💰 R$ ${fmtMoney(p.preco_medio)}</span>
-        <span class="dc-stat">📊 ${p.margem_est}% margem</span>
-        <span class="dc-stat">⏱ ${p.tempo_impressao_h}h</span>
-        <span class="dc-stat">🧵 ${p.filamento_g}g ${p.material}</span>
+        <span class="dc-stat">📦 ${p.vendas_dia_est === null ? "sem medida" : "~" + fmtNum(Math.round(p.vendas_dia_est)) + "/dia"} ${radar}</span>
+        <span class="dc-stat">💰 ${p.preco_medio === null ? "—" : "R$ " + fmtMoney(p.preco_medio)} ${radar}</span>
+        <span class="dc-stat">📊 ${p.margem_est === null ? "—" : p.margem_est.toFixed(0) + "% margem"}</span>
+        <span class="dc-stat">⏱ ${p.tempo_impressao_h}h ${ia}</span>
+        <span class="dc-stat">🧵 ${p.filamento_g}g ${p.material} ${ia}</span>
       </div>
       <div class="dc-motivo">${p.motivo_veredicto}</div>
       <button class="dc-btn-analise" onclick="event.stopPropagation(); abrirAnalise(${i})">
         🔬 Análise Profunda + Salvar
       </button>
-    </div>`;
-  }).join("");
+    </div>`).join("");
 }
 
 // ── ANÁLISE PROFUNDA ───────────────────────────────────────────
@@ -378,33 +438,30 @@ async function abrirAnalise(idx) {
   document.getElementById("analise-loading").classList.remove("hidden");
   document.getElementById("analise-resultado").classList.add("hidden");
 
-  const c = {
-    filamento: custos.filamento || 80,
-    energia:   custos.energia   || 1.5,
-    maoObra:   custos.maoObra   || 25,
-    margemMin: custos.margemMin || 40
-  };
-
-  const custoProd = calcularCusto(prod, c);
+  const S = await scout();
+  const custoProd = S.calcularCusto(prod, radarCfg, filamentosGLM);
+  const dadosRadar = prod.fonte_mercado === "radar"
+    ? `- Dados medidos pelo Radar na Shopee: ${prod.motivo_veredicto} Preço mediano dos parecidos: R$ ${prod.preco_medio.toFixed(2)}.`
+    : "- O Radar ainda não tem dados de vendas desse produto.";
 
   const prompt = `Você é um especialista em impressão 3D FDM para e-commerce brasileiro.
-Faça uma análise PROFUNDA e DETALHADA do produto: "${prod.nome}" no nicho "${selectedNiche}".
+Faça uma análise detalhada do produto: "${prod.nome}" no nicho "${selectedNiche}".
 
-Dados já disponíveis:
-- Estimativa de vendas/dia: ${prod.vendas_dia_est}
-- Preço médio de venda: R$ ${prod.preco_medio}
-- Material: ${prod.material}, Tempo: ${prod.tempo_impressao_h}h, Filamento: ${prod.filamento_g}g
-- Custo estimado de produção: R$ ${custoProd.total.toFixed(2)}
-- Margem estimada: ${custoProd.margem.toFixed(1)}%
-- Plataforma principal: ${prod.plataforma}
+Dados disponíveis:
+${dadosRadar}
+- Material: ${prod.material}, tempo: ${prod.tempo_impressao_h}h, filamento: ${prod.filamento_g}g (estimativas)
+- Custo de produção calculado: R$ ${custoProd.total.toFixed(2)}${custoProd.margem !== null ? `, margem estimada: ${custoProd.margem.toFixed(1)}%` : ""}
+
+REGRAS: não invente números de vendas, preços ou participação de mercado. Fale de demanda e tendências de forma qualitativa e deixe claro o que é suposição.
 
 Retorne APENAS um JSON válido sem markdown:
 {
-  "analise_mercado": "Parágrafo detalhado sobre demanda, tendências, sazonalidade e oportunidade de mercado",
-  "analise_producao": "Parágrafo sobre complexidade de impressão, configurações recomendadas, acabamento necessário",
+  "analise_mercado": "Parágrafo sobre demanda, sazonalidade e oportunidade (qualitativo, sem números inventados)",
+  "analise_producao": "Parágrafo sobre complexidade de impressão, configurações recomendadas e acabamento",
   "estrategia_venda": "Parágrafo sobre como posicionar, precificar e diferenciar o produto",
   "riscos": "Parágrafo sobre principais riscos e como mitigá-los",
   "keywords_seo": ["kw1","kw2","kw3","kw4","kw5","kw6","kw7","kw8"],
+  "titulo_sugerido": "Título de anúncio com até 90 caracteres",
   "configuracoes_impressao": {
     "infill": "20%",
     "layer_height": "0.2mm",
@@ -427,23 +484,15 @@ Retorne APENAS um JSON válido sem markdown:
   }
 }
 
-function calcularCusto(prod, c) {
-  const kgUsado    = (prod.filamento_g || 50) / 1000;
-  const custoFil   = kgUsado * (c.filamento || 80);
-  const custoEn    = (prod.tempo_impressao_h || 2) * (c.energia || 1.5);
-  const custoMO    = (prod.tempo_impressao_h || 2) * ((c.maoObra || 25) / 60) * 15; // ~15min MO por hora de impressão
-  const total      = custoFil + custoEn + custoMO + 2; // +R$2 overhead
-  const preco      = prod.preco_medio || 30;
-  const margem     = ((preco - total) / preco) * 100;
-  return { filamento: custoFil, energia: custoEn, maoObra: custoMO, total, preco, margem };
-}
-
 function renderAnalise(prod, json, custo) {
   const loading   = document.getElementById("analise-loading");
   const resultado = document.getElementById("analise-resultado");
 
-  const scoreGeral = json.score_final || ((prod.score_mercado + prod.score_printabilidade) / 2);
+  const S = scoutMod;
+  const scoreGeral = json.score_final || S.mediaScores(prod.score_mercado, prod.score_printabilidade);
   const cfg        = json.configuracoes_impressao || {};
+  const margemOk   = custos.margemMin || 40;
+  analiseAtual = { prod, json, custo };   // o botão Salvar usa isto (antes o atributo onclick quebrava)
 
   resultado.innerHTML = `
     <div class="analise-result-header">
@@ -457,9 +506,9 @@ function renderAnalise(prod, json, custo) {
     <!-- Scores circulares -->
     <div class="scores-row">
       ${scoreCircle(scoreGeral, "Score Geral", "#22d3a5")}
-      ${scoreCircle(prod.score_mercado, "Mercado", "#38bdf8")}
-      ${scoreCircle(prod.score_printabilidade, "Printab.", "#a78bfa")}
-      ${scoreCircle(prod.score_concorrencia, "Concorrência", "#f59e0b")}
+      ${scoreCircle(prod.score_mercado, "Mercado (Radar)", "#38bdf8")}
+      ${scoreCircle(prod.score_printabilidade, "Printab. (IA)", "#a78bfa")}
+      ${scoreCircle(prod.score_concorrencia, "Concorr. (Radar)", "#f59e0b")}
     </div>
 
     <!-- Info grid financeiro -->
@@ -467,30 +516,32 @@ function renderAnalise(prod, json, custo) {
       <div class="info-card info-highlight">
         <div class="info-icon">💰</div>
         <div class="info-label">Preço Venda</div>
-        <div class="info-value">R$ ${fmtMoney(custo.preco)}</div>
+        <div class="info-value">${custo.preco === null ? "—" : "R$ " + fmtMoney(custo.preco)}</div>
+        <div class="info-sub">${custo.preco === null ? "sem dados no Radar" : "mediana no Radar"}</div>
       </div>
       <div class="info-card">
         <div class="info-icon">🏭</div>
         <div class="info-label">Custo Prod.</div>
         <div class="info-value">R$ ${custo.total.toFixed(2)}</div>
-        <div class="info-sub">fil+energia+MO</div>
+        <div class="info-sub">mesma conta da Calculadora</div>
       </div>
       <div class="info-card info-highlight">
         <div class="info-icon">📊</div>
         <div class="info-label">Margem Real</div>
-        <div class="info-value" style="color:${custo.margem >= 50 ? 'var(--green)' : custo.margem >= 30 ? 'var(--yellow)' : 'var(--red)'}">${custo.margem.toFixed(1)}%</div>
+        <div class="info-value" style="color:${custo.margem === null ? 'var(--text3)' : custo.margem >= margemOk ? 'var(--green)' : custo.margem >= margemOk*0.6 ? 'var(--yellow)' : 'var(--red)'}">${custo.margem === null ? "—" : custo.margem.toFixed(1) + "%"}</div>
+        <div class="info-sub">depois das taxas da Shopee</div>
       </div>
       <div class="info-card">
         <div class="info-icon">📦</div>
         <div class="info-label">Vendas/dia</div>
-        <div class="info-value">~${fmtNum(prod.vendas_dia_est)}</div>
-        <div class="info-sub">estimativa IA</div>
+        <div class="info-value">${prod.vendas_dia_est === null ? "—" : "~" + fmtNum(Math.round(prod.vendas_dia_est))}</div>
+        <div class="info-sub">${prod.vendas_dia_est === null ? "sem medida no Radar" : "medido no Radar"}</div>
       </div>
     </div>
 
     <!-- Configuração de impressão -->
     <div class="print-config-box">
-      <div class="print-config-title">⚙️ Configurações de Impressão Recomendadas</div>
+      <div class="print-config-title">⚙️ Configurações de Impressão Recomendadas <span class="fonte ia">IA</span></div>
       <div class="print-config-grid">
         ${Object.entries(cfg).map(([k,v]) => `<div class="cfg-chip"><strong>${k.replace(/_/g," ")}:</strong> ${v}</div>`).join("")}
         <div class="cfg-chip"><strong>Material:</strong> ${prod.material}</div>
@@ -501,13 +552,13 @@ function renderAnalise(prod, json, custo) {
 
     <!-- Análise de mercado -->
     <div class="analise-box">
-      <div class="analise-title">📈 Análise de Mercado</div>
+      <div class="analise-title">📈 Análise de Mercado <span class="fonte ia">IA, qualitativa</span></div>
       <p>${json.analise_mercado || "Análise não disponível."}</p>
     </div>
 
     <!-- Análise de produção -->
     <div class="analise-box">
-      <div class="analise-title">🖨️ Análise de Produção</div>
+      <div class="analise-title">🖨️ Análise de Produção <span class="fonte ia">IA</span></div>
       <p>${json.analise_producao || "Análise não disponível."}</p>
     </div>
 
@@ -537,7 +588,8 @@ function renderAnalise(prod, json, custo) {
 
     <!-- Keywords -->
     <div class="keywords-box">
-      <div class="keywords-title">🔍 Keywords SEO para Anúncios</div>
+      <div class="keywords-title">🔍 Keywords SEO para Anúncios <span class="fonte ia">IA</span></div>
+      ${json.titulo_sugerido || prod.titulo_sugerido ? `<div style="font-size:13px;color:var(--text2);margin-bottom:8px">Título sugerido: <strong>${json.titulo_sugerido || prod.titulo_sugerido}</strong></div>` : ""}
       <div class="keywords-list">
         ${(json.keywords_seo || prod.keywords || []).map(k => `<span class="kw-tag">${k}</span>`).join("")}
       </div>
@@ -551,7 +603,7 @@ function renderAnalise(prod, json, custo) {
 
     <!-- Ações -->
     <div class="result-actions">
-      <button class="btn-primary" onclick="salvarProduto(${JSON.stringify(JSON.stringify({prod, json, custo}))})">
+      <button class="btn-primary" onclick="salvarProduto()">
         💾 Salvar no Banco
       </button>
       <button class="btn-ghost" onclick="fecharModal('analise-modal')">Fechar</button>
@@ -565,7 +617,8 @@ function renderAnalise(prod, json, custo) {
 function scoreCircle(val, label, color) {
   const r    = 34;
   const circ = 2 * Math.PI * r;
-  const pct  = Math.max(0, Math.min(10, val)) / 10;
+  const semDado = val === null || val === undefined || isNaN(val);
+  const pct  = semDado ? 0 : Math.max(0, Math.min(10, val)) / 10;
   const dash = circ * pct;
   return `
   <div style="text-align:center">
@@ -576,7 +629,7 @@ function scoreCircle(val, label, color) {
           stroke-dasharray="${dash} ${circ}" />
       </svg>
       <div class="score-inner">
-        <div class="score-num">${val.toFixed(1)}</div>
+        <div class="score-num">${semDado ? "—" : val.toFixed(1)}</div>
         <div class="score-lbl">${label}</div>
       </div>
     </div>
@@ -584,25 +637,28 @@ function scoreCircle(val, label, color) {
 }
 
 // ── SALVAR PRODUTO ─────────────────────────────────────────────
-function salvarProduto(jsonStr) {
+function salvarProduto() {
   if (!currentUser) return;
-  let data;
-  try { data = JSON.parse(jsonStr); } catch { showToast("Erro ao salvar", "error"); return; }
-
-  const { prod, json, custo } = data;
+  if (!analiseAtual) { showToast("Abra a análise de um produto antes de salvar", "error"); return; }
+  const { prod, json, custo } = analiseAtual;
+  const nn = v => (v === undefined || v === null || Number.isNaN(v)) ? null : v;   // o Firestore não aceita undefined
   const doc = {
     nome:           prod.nome,
     descricao:      prod.descricao,
     nicho:          selectedNiche || "",
-    plataforma:     prod.plataforma,
-    vendas_dia:     prod.vendas_dia_est,
-    preco_medio:    prod.preco_medio,
-    margem:         custo.margem,
+    plataforma:     prod.plataforma || "Shopee",
+    vendas_dia:     nn(prod.vendas_dia_est),
+    preco_medio:    nn(prod.preco_medio),
+    margem:         nn(custo.margem),
     custo_total:    custo.total,
-    score_mercado:  prod.score_mercado,
+    score_mercado:  nn(prod.score_mercado),
     score_print:    prod.score_printabilidade,
-    score_conc:     prod.score_concorrencia,
-    score_geral:    json.score_final || ((prod.score_mercado + prod.score_printabilidade)/2),
+    score_conc:     nn(prod.score_concorrencia),
+    score_geral:    json.score_final || scoutMod.mediaScores(prod.score_mercado, prod.score_printabilidade),
+    fonte_mercado:  prod.fonte_mercado || "sem-dados",
+    radar_n:        prod.radar_n || 0,
+    radar_nota:     nn(prod.radar_nota),
+    titulo_sugerido: json.titulo_sugerido || prod.titulo_sugerido || "",
     veredicto:      prod.veredicto,
     material:       prod.material,
     filamento_g:    prod.filamento_g,
@@ -725,11 +781,11 @@ function cardProduto(p) {
         <div class="pc-stat-lbl">Score IA</div>
       </div>
       <div class="pc-stat">
-        <div class="pc-stat-val">~${fmtNum(p.vendas_dia || 0)}</div>
-        <div class="pc-stat-lbl">Vendas/dia</div>
+        <div class="pc-stat-val">${p.vendas_dia == null ? "—" : "~" + fmtNum(Math.round(p.vendas_dia))}</div>
+        <div class="pc-stat-lbl">Vendas/dia (Radar)</div>
       </div>
       <div class="pc-stat">
-        <div class="pc-stat-val" style="color:${(p.margem||0)>=50?'var(--green)':(p.margem||0)>=30?'var(--yellow)':'var(--red)'}">${(p.margem||0).toFixed(0)}%</div>
+        <div class="pc-stat-val" style="color:${p.margem == null ? 'var(--text3)' : p.margem>=50?'var(--green)':p.margem>=30?'var(--yellow)':'var(--red)'}">${p.margem == null ? "—" : p.margem.toFixed(0) + "%"}</div>
         <div class="pc-stat-lbl">Margem</div>
       </div>
     </div>
@@ -771,11 +827,11 @@ function abrirDetalhe(id) {
       <div class="modal-section-title">Números</div>
       <div class="modal-grid">
         <div class="modal-stat"><div class="modal-stat-val">${(p.score_geral||0).toFixed(1)}</div><div class="modal-stat-lbl">Score Geral</div></div>
-        <div class="modal-stat"><div class="modal-stat-val">~${fmtNum(p.vendas_dia)}</div><div class="modal-stat-lbl">Vendas/dia est.</div></div>
-        <div class="modal-stat"><div class="modal-stat-val">R$ ${fmtMoney(p.preco_medio)}</div><div class="modal-stat-lbl">Preço médio</div></div>
-        <div class="modal-stat"><div class="modal-stat-val">${(p.margem||0).toFixed(1)}%</div><div class="modal-stat-lbl">Margem real</div></div>
+        <div class="modal-stat"><div class="modal-stat-val">${p.vendas_dia == null ? "—" : "~" + fmtNum(Math.round(p.vendas_dia))}</div><div class="modal-stat-lbl">Vendas/dia (Radar)</div></div>
+        <div class="modal-stat"><div class="modal-stat-val">${p.preco_medio == null ? "—" : "R$ " + fmtMoney(p.preco_medio)}</div><div class="modal-stat-lbl">Preço mediano (Radar)</div></div>
+        <div class="modal-stat"><div class="modal-stat-val">${p.margem == null ? "—" : p.margem.toFixed(1) + "%"}</div><div class="modal-stat-lbl">Margem real</div></div>
         <div class="modal-stat"><div class="modal-stat-val">R$ ${(p.custo_total||0).toFixed(2)}</div><div class="modal-stat-lbl">Custo produção</div></div>
-        <div class="modal-stat"><div class="modal-stat-val">${(p.score_print||0).toFixed(1)}</div><div class="modal-stat-lbl">Printabilidade</div></div>
+        <div class="modal-stat"><div class="modal-stat-val">${(p.score_print||0).toFixed(1)}</div><div class="modal-stat-lbl">Printabilidade (IA)</div></div>
       </div>
     </div>
 
@@ -783,6 +839,12 @@ function abrirDetalhe(id) {
     <div class="modal-section">
       <div class="modal-section-title">Análise de Mercado</div>
       <p style="font-size:13px;color:var(--text2);line-height:1.7">${p.analise_mercado}</p>
+    </div>` : ""}
+
+    ${p.titulo_sugerido ? `
+    <div class="modal-section">
+      <div class="modal-section-title">Título sugerido <span class="fonte ia">IA</span></div>
+      <p style="font-size:13px;color:var(--text2)">${p.titulo_sugerido}</p>
     </div>` : ""}
 
     ${p.estrategia ? `
@@ -849,7 +911,8 @@ function renderDashboard() {
   const produzir  = allProdutos.filter(p => p.veredicto === "PRODUZIR").length;
   const avaliar   = allProdutos.filter(p => p.veredicto === "AVALIAR").length;
   const evitar    = allProdutos.filter(p => p.veredicto === "EVITAR").length;
-  const avgVendas = total ? (allProdutos.reduce((s,p) => s+(p.vendas_dia||0), 0)/total).toFixed(0) : "—";
+  const medidos   = allProdutos.filter(p => p.vendas_dia != null);
+  const avgVendas = medidos.length ? (medidos.reduce((s,p) => s+p.vendas_dia, 0)/medidos.length).toFixed(0) : "—";
   const avgScore  = total ? (allProdutos.reduce((s,p) => s+(p.score_geral||0), 0)/total).toFixed(1) : "—";
 
   document.getElementById("kpi-total").textContent    = total;
@@ -917,10 +980,12 @@ function verdictEmoji(v) {
   return v === "PRODUZIR" ? "✅" : v === "AVALIAR" ? "⚠️" : v === "EVITAR" ? "❌" : "⬜";
 }
 function fmtNum(n) {
+  if (n === null || n === undefined || Number.isNaN(Number(n))) return "—";
   if (!n) return "0";
   return n >= 1000 ? (n/1000).toFixed(1)+"k" : String(n);
 }
 function fmtMoney(n) {
+  if (n === null || n === undefined || Number.isNaN(Number(n))) return "—";
   if (!n) return "0,00";
   return parseFloat(n).toFixed(2).replace(".", ",");
 }

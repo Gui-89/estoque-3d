@@ -46,6 +46,9 @@ const psAuth    = firebase.auth(psAuthApp);
 const psDbApp = firebase.initializeApp(PRINTSCOUT_CONFIG, "printscout-db");
 const psDB    = firebase.firestore(psDbApp);
 
+// Banco do GLM Studio (estoque-3d), só para LER custos, filamentos e o Radar, com o mesmo login
+const glmDB   = firebase.firestore(psAuthApp);
+
 // Persistência offline opcional
 psDB.enablePersistence().catch(err => {
   if (err.code === "failed-precondition") {

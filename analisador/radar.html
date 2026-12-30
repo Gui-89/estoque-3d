@@ -31,6 +31,9 @@ button.sec{background:#1a2235;color:#e2e8f0}
   .chip.falta{opacity:1;font-weight:700}
   .cartao input,.cartao select{max-width:100%}
   .cartao .linha>div{min-width:0}
+  details summary{cursor:pointer;color:#94a3b8;font-size:13px}
+  details[open] summary{margin-bottom:4px}
+  .conc{border-top:1px solid #1e2d45;margin-top:6px;padding-top:6px}
 </style>
 </head>
 <body>
@@ -66,18 +69,33 @@ button.sec{background:#1a2235;color:#e2e8f0}
     </div>
     <div class="num" style="margin-top:6px">O ritmo é medido por nós, dia a dia: 👀 observando → 🟡 3 dias → ✅ 7 dias.</div>
   </div>
+  <div class="caixa" id="datas"></div>
   <div class="caixa custos">
     <div class="linha">
-      <div><label>Gramas</label><input type="number" id="c-gramas" min="0" value="50"></div>
-      <div><label>Horas</label><input type="number" id="c-horas" min="0" step="0.1" value="2"></div>
-      <div><label>Filamento R$/kg</label><input type="number" id="c-kg" min="0" value="100"></div>
-      <div><label>Hora de máquina R$</label><input type="number" id="c-hora" min="0" step="0.1" value="1.5"></div>
+      <div><label>Gramas da peça</label><input type="number" id="c-gramas" min="0" value="50"></div>
+      <div><label>Horas da peça</label><input type="number" id="c-horas" min="0" step="0.1" value="2"></div>
+      <div><label>Minha fatia do mercado (%)</label><input type="number" id="c-fatia" min="1" max="100" value="10"></div>
     </div>
-    <div class="num" style="margin-top:6px">Ajuste os valores à peça que você quer avaliar; o lucro de cada anúncio usa o preço dele. As taxas da Shopee são as mesmas da calculadora.</div>
+    <div class="num" style="margin-top:6px">Gramas e horas valem para os anúncios sem modelo ligado. Quando o modelo da Oficina é achado pelo nome (ou ligado por você), a conta usa o tempo e o peso reais dele. As taxas da Shopee são as mesmas da calculadora.</div>
+    <details style="margin-top:8px"><summary>💰 Custos (a mesma conta da Calculadora e do Print Scout)</summary>
+      <div class="linha" style="margin-top:8px">
+        <div><label>Filamento R$/kg (vazio = média dos carretéis)</label><input type="number" id="k-precoKg" min="0" step="0.01"></div>
+        <div><label>Energia R$/kWh</label><input type="number" id="k-kwh" min="0" step="0.01"></div>
+        <div><label>Consumo da impressora (W)</label><input type="number" id="k-potenciaW" min="0"></div>
+        <div><label>Valor da impressora R$</label><input type="number" id="k-maquina" min="0"></div>
+        <div><label>Vida útil (horas)</label><input type="number" id="k-vidaH" min="1"></div>
+        <div><label>Embalagem R$/peça</label><input type="number" id="k-embalagem" min="0" step="0.01"></div>
+        <div><label>Mão de obra R$/peça</label><input type="number" id="k-mao" min="0" step="0.01"></div>
+        <div><label>Outros R$/peça</label><input type="number" id="k-outros" min="0" step="0.01"></div>
+        <div><label>Manutenção R$/peça</label><input type="number" id="k-manut" min="0" step="0.01"></div>
+        <div><label>Perda (%)</label><input type="number" id="k-perdaPct" min="0" step="0.1"></div>
+      </div>
+      <div id="k-dica" class="num" style="margin-top:6px"></div>
+    </details>
   </div>
   <div class="linha" style="margin-bottom:12px">
     <div><label>Ver</label><select id="ver"></select></div>
-    <div><label>Ordenar por</label><select id="ordem"><option value="nota">Nota de oportunidade</option><option value="alta">Mais confirmados</option><option value="vendas">Vendas por mês</option><option value="lucro">Maior lucro</option></select></div>
+    <div><label>Ordenar por</label><select id="ordem"><option value="nota">Nota de oportunidade</option><option value="alta">Mais confirmados</option><option value="vendas">Vendas por mês</option><option value="lucro">Maior lucro</option><option value="maquina">Lucro por hora de máquina</option><option value="potencial">Potencial por mês</option><option value="tendencia">Mais acelerando</option></select></div>
     <div id="resumo" class="num"></div>
   </div>
   <div id="lista"></div>

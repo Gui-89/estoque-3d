@@ -87,14 +87,16 @@ export function palavrasTitulo(itens, meuTitulo, limite = 12){
 }
 
 // ---------- Nota de oportunidade (0 a 100) ----------
-export function concorrentes(item, itens){
+// Anúncios parecidos com este (mesma regra de sempre: dividem pelo menos 3 palavras, ou todas se o título for curto)
+export function parecidosDe(item, itens){
   const base = [...palavras(item.nome).keys()].filter(p => p !== '3d');
   return (itens || []).filter(o => {
     if(o.id === item.id) return false;
     const n = palavras(o.nome);
     return base.filter(p => n.has(p)).length >= Math.min(3, Math.max(1, base.length));
-  }).length;
+  });
 }
+export const concorrentes = (item, itens) => parecidosDe(item, itens).length;
 
 export function nota(item, { itens = [], lucroHora = null, max = 150 } = {}){
   const { mes, dias } = ritmo(item);
@@ -132,4 +134,91 @@ export function unidades(vendas, ligar, id, de, ate = '9999'){
     }
   }
   return n;
+}
+
+
+// ---------- Concorrência de um anúncio (quem vende o mesmo, por quanto e quem lidera) ----------
+export function concorrencia(item, itens){
+  const lista = parecidosDe(item, itens);
+  if(!lista.length) return { n:0 };
+  const comPreco = lista.filter(o => o.preco > 0).map(o => o.preco).sort((a,b) => a - b);
+  const mediana = comPreco.length ? (comPreco.length % 2 ? comPreco[(comPreco.length-1)/2] : (comPreco[comPreco.length/2-1] + comPreco[comPreco.length/2])/2) : null;
+  const lojas = new Set([...lista, item].map(o => limpo(o.loja).trim()).filter(Boolean));
+  const notas = lista.filter(o => o.nota > 0).sort((a,b) => b.vendas - a.vendas).slice(0,5).map(o => o.nota);
+  const lideres = [...lista, item].sort((a,b) => b.vendas - a.vendas).slice(0,3)
+    .map(o => ({ nome:o.nome, loja:o.loja, vendas:o.vendas, nota:o.nota, preco:o.preco, link:o.link, esteAnuncio:o.id === item.id }));
+  return {
+    n: lista.length,
+    vendedores: lojas.size,
+    preco: comPreco.length ? { min:comPreco[0], mediana, max:comPreco.at(-1) } : null,
+    difPreco: mediana && item.preco > 0 ? (item.preco/mediana - 1)*100 : null,
+    notaLideres: notas.length ? notas.reduce((s,n) => s + n, 0)/notas.length : null,
+    lideres,
+    palavras: palavrasTitulo([...lista, item], '', 8).map(w => ({ palavra:w.palavra, n:w.n, total:w.total }))
+  };
+}
+
+// ---------- Tendência: a última semana contra a semana anterior ----------
+// As leituras guardadas são o TOTAL vendido desde sempre, então vendas de um período = diferença entre leituras.
+function valorEm(h, t){
+  const pts = h.map(p => [Date.parse(p.d), p.v]);
+  if(t < pts[0][0]) return null;
+  for(let i = 1; i < pts.length; i++){
+    if(t <= pts[i][0]){
+      const [t0, v0] = pts[i-1], [t1, v1] = pts[i];
+      return v0 + (v1 - v0)*(t - t0)/((t1 - t0) || 1);
+    }
+  }
+  return pts.at(-1)[1];
+}
+// Devolve null enquanto faltam dados (menos de 10 dias medidos, poucas vendas ou leituras que não fecham)
+export function tendencia(item, { janela = 7, minimo = 4, limite = 20 } = {}){
+  const h = (item.h || []).filter(p => p && p.d && Number.isFinite(p.v)).sort((a,b) => a.d.localeCompare(b.d));
+  if(h.length < 3) return null;
+  const ini = Date.parse(h[0].d), fim = Date.parse(h.at(-1).d);
+  if((fim - ini)/DIA < janela + 3) return null;
+  const meio = fim - janela*DIA, antes = Math.max(ini, fim - 2*janela*DIA);
+  const vMeio = valorEm(h, meio), vAntes = valorEm(h, antes);
+  if(vMeio === null || vAntes === null) return null;
+  const vendasAtual = h.at(-1).v - vMeio, vendasAnt = vMeio - vAntes;
+  if(vendasAtual < 0 || vendasAnt < 0) return null;            // total diminuiu: anúncio mudou, não dá para comparar
+  if(vendasAtual + vendasAnt < minimo) return null;            // pouca venda: variação seria só ruído
+  const atual = vendasAtual/janela, anterior = vendasAnt/((meio - antes)/DIA);
+  const variacao = anterior > 0 ? (atual/anterior - 1)*100 : null;
+  const sinal = anterior === 0 ? 'acelerando' : variacao >= limite ? 'acelerando' : variacao <= -limite ? 'esfriando' : 'estavel';
+  return { semana: atual*7, anterior: anterior*7, variacao, sinal };
+}
+
+// ---------- Ligação com os modelos da Oficina ----------
+// Só serve para a conta quem já foi fatiado (tem tempo e gramas)
+export const fatiado = m => !!m && Number(m.tempoMin) > 0 && Number(m.gramas) > 0;
+function pontosModelo(item, modelo){
+  const a = [...palavras(item.nome).keys()].filter(p => p !== '3d');
+  const b = palavras(`${modelo.nome || ''} ${modelo.pasta || ''}`);
+  const nome = [...palavras(modelo.nome || '').keys()].filter(p => p !== '3d');
+  const iguais = nome.filter(p => a.includes(p)).length;
+  return { iguais, tamanho:nome.length, todos:a.filter(p => b.has(p)).length };
+}
+// "Já tenho esse modelo": o nome do modelo tem pelo menos 2 palavras e quase todas aparecem no título do anúncio
+export function acharModelo(item, modelos){
+  let melhor = null;
+  for(const m of modelos || []){
+    if(!fatiado(m)) continue;
+    const { iguais, tamanho } = pontosModelo(item, m);
+    if(iguais < 2 || iguais/tamanho < 0.6) continue;
+    if(!melhor || iguais > melhor.iguais || (iguais === melhor.iguais && iguais/tamanho > melhor.parte)) melhor = { modelo:m, iguais, parte:iguais/tamanho };
+  }
+  return melhor?.modelo || null;
+}
+// Lista para o seletor manual: os que mais se parecem primeiro
+export function modelosParecidos(item, modelos, limite = 40){
+  return (modelos || []).map(m => ({ m, p:pontosModelo(item, m).todos + (fatiado(m) ? 0.5 : 0) }))
+    .sort((x,y) => y.p - x.p || String(x.m.nome).localeCompare(String(y.m.nome), 'pt-BR')).slice(0, limite).map(x => x.m);
+}
+
+// ---------- Potencial por mês: e se eu pegar uma fatia das vendas? ----------
+export function potencial({ mes, lucro, horas }, fatiaPct = 10){
+  if(mes === null || mes === undefined || !Number.isFinite(lucro) || !(horas > 0)) return null;
+  const pecas = mes*fatiaPct/100;
+  return { pecas, horasMaquina: pecas*horas, lucroMes: pecas*lucro };
 }

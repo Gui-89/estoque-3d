@@ -4,6 +4,7 @@ import { getFirestore, collection, doc, setDoc, onSnapshot }
   from "https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/9.22.0/firebase-auth.js";
 import { taxaShopee, precoPara, automatico } from './taxas.js';
+import { datas } from './calendario-regras.js';
 
 const app = getApp();
 const db = getFirestore(app);
@@ -19,32 +20,6 @@ const LIMITE_MANUTENCAO = 100; // horas entre uma limpeza/lubrificação e outra
 let impressoes = [], manutencao = {}, parar = [];
 
 /* ── Calendário ─────────────────────────────────────────── */
-const enesimo = (ano, mes, diaSemana, n) => {
-  const d = new Date(ano, mes, 1);
-  d.setDate(1 + (diaSemana - d.getDay() + 7) % 7 + (n-1)*7);
-  return d;
-};
-function pascoa(a){
-  const g = a%19, c = Math.floor(a/100), h = (c - Math.floor(c/4) - Math.floor((8*c+13)/25) + 19*g + 15) % 30;
-  const i = h - Math.floor(h/28)*(1 - Math.floor(29/(h+1))*Math.floor((21-g)/11));
-  const l = i - (a + Math.floor(a/4) + i + 2 - c + Math.floor(c/4)) % 7;
-  const mes = 3 + Math.floor((l+40)/44);
-  return new Date(a, mes-1, l + 28 - 31*Math.floor(mes/4));
-}
-const datas = a => {
-  const bf = enesimo(a,10,4,4); bf.setDate(bf.getDate()+1);
-  return [
-    ['Volta às aulas', new Date(a,1,1), 'organizadores, porta-lápis, chaveiros'],
-    ['Páscoa', pascoa(a), 'coelhos, porta-ovos, lembrancinhas'],
-    ['Dia das Mães', enesimo(a,4,0,2), 'vasos, porta-joias, luminárias'],
-    ['Dia dos Namorados', new Date(a,5,12), 'itens personalizados, suportes de foto'],
-    ['Dia dos Pais', enesimo(a,7,0,2), 'suportes de mesa, itens geek'],
-    ['Dia das Crianças', new Date(a,9,12), 'articulados, brinquedos, action figures'],
-    ['Halloween', new Date(a,9,31), 'abóboras, decoração temática'],
-    ['Black Friday', bf, 'estoque dos campeões de venda'],
-    ['Natal', new Date(a,11,25), 'enfeites, presépios, presentes']
-  ];
-};
 function calendario(){
   const hoje = new Date(); hoje.setHours(0,0,0,0);
   const prox = [...datas(hoje.getFullYear()), ...datas(hoje.getFullYear()+1)]

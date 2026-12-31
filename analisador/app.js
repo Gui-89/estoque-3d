@@ -178,21 +178,20 @@ function checkApiStatus() {
 function testarChaveGemini() {
   const key = localStorage.getItem("ps_api_key");
   if (!key) { showToast("Salve a chave primeiro", "error"); return; }
+  const el = document.getElementById("cfg-key-status");
+  const mostrar = (texto, ok) => {
+    el.textContent = texto;
+    el.className = "cfg-status " + (ok ? "ok" : "err");
+    el.classList.remove("hidden");
+  };
   showToast("🔍 Testando chave...");
+  mostrar("⏳ Testando a chave no Google (pode levar até 25 s)...", true);
   callGemini("Responda apenas: OK", key, { json: false })
     .then(r => {
-      const el = document.getElementById("cfg-key-status");
-      el.textContent = "✅ Chave válida! Resposta: " + r.substring(0, 60);
-      el.className = "cfg-status ok";
-      el.classList.remove("hidden");
+      mostrar("✅ Chave válida! Resposta: " + (r || "(vazia)").substring(0, 60), true);
       checkApiStatus();
     })
-    .catch(e => {
-      const el = document.getElementById("cfg-key-status");
-      el.textContent = "❌ Erro: " + e.message;
-      el.className = "cfg-status err";
-      el.classList.remove("hidden");
-    });
+    .catch(e => mostrar("❌ Erro: " + e.message, false));
 }
 
 function limparCacheModelos() {
@@ -210,7 +209,7 @@ async function listarModelos(key) {
     if (c && Date.now() - c.em < 864e5 && c.lista?.length) return c.lista;
   } catch { /* cache inválido: ignora */ }
   try {
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=${key}`);
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=${key}`, { signal: AbortSignal.timeout(15000) });
     if (!res.ok) throw new Error("lista indisponível");
     const data = await res.json();
     const novos = (data.models || [])
@@ -239,6 +238,7 @@ async function callGemini(prompt, apiKey, opts = {}) {
         `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`,
         {
           method: "POST",
+          signal: AbortSignal.timeout(25000),
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             contents: [{ parts: [{ text: prompt }] }],
@@ -257,7 +257,10 @@ async function callGemini(prompt, apiKey, opts = {}) {
       if (!texto && cand?.finishReason === "MAX_TOKENS") throw new Error("A resposta da IA foi cortada. Tente de novo.");
       return texto;
     } catch (e) {
+      if (e.name === "TimeoutError" || e.name === "AbortError") e = new Error("O Google não respondeu em 25 s (internet lenta, bloqueador de anúncios ou firewall)");
+      else if (e instanceof TypeError) e = new Error("Não consegui falar com o Google (sem internet, bloqueador de anúncios ou firewall?)");
       lastErr = e;
+      if (/não respondeu|Não consegui falar/.test(e.message)) throw e;
       // Modelo que não existe, sem cota ou sobrecarregado: tenta o próximo
       if (/^(404|429|500|503)\b|not found|quota|overloaded/i.test(e.message)) continue;
       throw e;

@@ -175,23 +175,47 @@ function checkApiStatus() {
   label.textContent = "API conectada";
 }
 
-function testarChaveGemini() {
+async function testarChaveGemini() {
   const key = localStorage.getItem("ps_api_key");
   if (!key) { showToast("Salve a chave primeiro", "error"); return; }
   const el = document.getElementById("cfg-key-status");
-  const mostrar = (texto, ok) => {
-    el.textContent = texto;
+  const linhas = [];
+  const mostrar = (ok) => {
+    el.textContent = linhas.join("\n");
+    el.style.whiteSpace = "pre-line";
     el.className = "cfg-status " + (ok ? "ok" : "err");
     el.classList.remove("hidden");
   };
   showToast("🔍 Testando chave...");
-  mostrar("⏳ Testando a chave no Google (pode levar até 25 s)...", true);
-  callGemini("Responda apenas: OK", key, { json: false })
-    .then(r => {
-      mostrar("✅ Chave válida! Resposta: " + (r || "(vazia)").substring(0, 60), true);
-      checkApiStatus();
-    })
-    .catch(e => mostrar("❌ Erro: " + e.message, false));
+  linhas.push("⏳ Testando cada modelo no Google (até 12 s cada)...");
+  mostrar(true);
+  let achou = false;
+  try {
+    for (const model of await listarModelos(key)) {
+      const t0 = Date.now();
+      let r;
+      try {
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, {
+          method: "POST", signal: AbortSignal.timeout(12000), headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ contents: [{ parts: [{ text: "Responda apenas: OK" }] }], generationConfig: { maxOutputTokens: 256 } })
+        });
+        const seg = ((Date.now() - t0) / 1000).toFixed(1) + " s";
+        if (res.ok) { r = "✅ funciona (" + seg + ")"; achou = true; }
+        else { const j = await res.json().catch(() => ({})); r = `❌ ${res.status}: ${(j.error?.message || "erro").slice(0, 110)} (${seg})`; }
+      } catch (e) {
+        r = (e.name === "TimeoutError" ? "⏱ sem resposta em 12 s" : "🚫 não consegui conectar (" + e.message + ")");
+      }
+      linhas.push(model + " → " + r);
+      linhas[0] = achou ? "✅ A chave funciona. Resultado por modelo:" : "⏳ Testando...";
+      mostrar(achou);
+    }
+    linhas[0] = achou ? "✅ A chave funciona. Resultado por modelo:" : "❌ Nenhum modelo respondeu. Resultado por modelo:";
+    mostrar(achou);
+    if (achou) checkApiStatus();
+  } catch (e) {
+    linhas.push("❌ Erro: " + e.message);
+    mostrar(false);
+  }
 }
 
 function limparCacheModelos() {

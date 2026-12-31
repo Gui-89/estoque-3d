@@ -189,7 +189,7 @@ async function testarChaveGemini() {
   showToast("🔍 Testando chave...");
   linhas.push("⏳ Testando cada modelo no Google (até 12 s cada)...");
   mostrar(true);
-  let achou = false;
+  let achou = false, melhor = null;
   try {
     for (const model of await listarModelos(key)) {
       const t0 = Date.now();
@@ -200,7 +200,7 @@ async function testarChaveGemini() {
           body: JSON.stringify({ contents: [{ parts: [{ text: "Responda apenas: OK" }] }], generationConfig: { maxOutputTokens: 256 } })
         });
         const seg = ((Date.now() - t0) / 1000).toFixed(1) + " s";
-        if (res.ok) { r = "✅ funciona (" + seg + ")"; achou = true; }
+        if (res.ok) { r = "✅ funciona (" + seg + ")"; achou = true; const ms = Date.now() - t0; if (!melhor || ms < melhor.ms) melhor = { model, ms }; }
         else { const j = await res.json().catch(() => ({})); r = `❌ ${res.status}: ${(j.error?.message || "erro").slice(0, 110)} (${seg})`; }
       } catch (e) {
         r = (e.name === "TimeoutError" ? "⏱ sem resposta em 12 s" : "🚫 não consegui conectar (" + e.message + ")");
@@ -211,6 +211,7 @@ async function testarChaveGemini() {
     }
     linhas[0] = achou ? "✅ A chave funciona. Resultado por modelo:" : "❌ Nenhum modelo respondeu. Resultado por modelo:";
     mostrar(achou);
+    if (melhor) { localStorage.setItem("ps_model_ok", melhor.model); linhas.push("→ Vou usar o " + melhor.model + " nas análises."); mostrar(true); }
     if (achou) checkApiStatus();
   } catch (e) {
     linhas.push("❌ Erro: " + e.message);
@@ -220,11 +221,12 @@ async function testarChaveGemini() {
 
 function limparCacheModelos() {
   localStorage.removeItem("ps_model_cache");
+  localStorage.removeItem("ps_model_ok");
   showToast("🗑 Cache limpo", "success");
 }
 
 // ── GEMINI API ─────────────────────────────────────────────────
-const MODELOS_RESERVA = ["gemini-flash-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro"];
+const MODELOS_RESERVA = ["gemini-2.5-flash", "gemini-flash-latest"];
 
 // Pergunta ao Google quais modelos Flash estáveis existem hoje (guarda por 24 h); se falhar, usa a lista de reserva
 async function listarModelos(key) {
@@ -255,14 +257,19 @@ async function callGemini(prompt, apiKey, opts = {}) {
   if (!key) throw new Error("Chave de API Gemini não configurada. Vá em Configurações.");
   const json = opts.json !== false;
 
+  // O último modelo que respondeu (guardado pelo "Testar chave" ou por uma análise) vai primeiro
+  const bom = localStorage.getItem("ps_model_ok");
+  const lista = await listarModelos(key);
+  const ordem = [...new Set([...(bom ? [bom] : []), ...lista])];
+
   let lastErr;
-  for (const model of await listarModelos(key)) {
+  for (const model of ordem) {
     try {
       const res = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`,
         {
           method: "POST",
-          signal: AbortSignal.timeout(25000),
+          signal: AbortSignal.timeout(json ? 45000 : 20000),
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             contents: [{ parts: [{ text: prompt }] }],
@@ -279,14 +286,18 @@ async function callGemini(prompt, apiKey, opts = {}) {
       const cand = data.candidates?.[0];
       const texto = (cand?.content?.parts || []).filter(p => !p.thought).map(p => p.text || "").join("");
       if (!texto && cand?.finishReason === "MAX_TOKENS") throw new Error("A resposta da IA foi cortada. Tente de novo.");
+      localStorage.setItem("ps_model_ok", model);
       return texto;
     } catch (e) {
-      if (e.name === "TimeoutError" || e.name === "AbortError") e = new Error("O Google não respondeu em 25 s (internet lenta, bloqueador de anúncios ou firewall)");
+      if (e.name === "TimeoutError" || e.name === "AbortError") e = new Error(`${model}: sem resposta a tempo`);
       else if (e instanceof TypeError) e = new Error("Não consegui falar com o Google (sem internet, bloqueador de anúncios ou firewall?)");
       lastErr = e;
-      if (/não respondeu|Não consegui falar/.test(e.message)) throw e;
-      // Modelo que não existe, sem cota ou sobrecarregado: tenta o próximo
-      if (/^(404|429|500|503)\b|not found|quota|overloaded/i.test(e.message)) continue;
+      if (e.message.startsWith("Não consegui falar")) throw e;
+      // Sem resposta, modelo que não existe, sem cota ou sobrecarregado: tenta o próximo
+      if (/sem resposta a tempo|^(404|429|500|503)\b|not found|quota|overloaded|high demand/i.test(e.message)) {
+        if (model === bom) localStorage.removeItem("ps_model_ok");
+        continue;
+      }
       throw e;
     }
   }

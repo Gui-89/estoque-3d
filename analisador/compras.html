@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Print Scout — Compras Públicas</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#0a0e1a;color:#e2e8f0;font:15px/1.5 system-ui,sans-serif;padding:16px;max-width:1100px;margin:auto}
+a{color:#38bdf8;text-decoration:none}
+header{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center;margin-bottom:16px}
+.caixa,.cartao{background:#131929;border:1px solid #1e2d45;border-radius:12px;padding:14px;margin-bottom:14px}
+.linha{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+label{display:block;font-size:12px;color:#94a3b8}
+input,select{background:#1a2235;color:#e2e8f0;border:1px solid #243352;border-radius:8px;padding:8px 10px;font:inherit;max-width:100%}
+input[type=number]{width:96px}
+button{background:#22d3a5;color:#06241c;border:0;border-radius:8px;padding:8px 14px;font:600 14px system-ui;cursor:pointer}
+button.sec{background:#1a2235;color:#e2e8f0}
+button.peq{padding:5px 10px;font-size:13px}
+button:disabled{opacity:.5;cursor:wait}
+.num{color:#94a3b8;font-size:13px}
+.oculto{display:none}
+.ok{color:#22d3a5}.neg{color:#f43f5e}.aviso{color:#fbbf24}
+.selo{display:inline-block;border:1px solid currentColor;border-radius:999px;padding:1px 9px;font-size:12px;margin-right:4px}
+.cartao h3{font-size:16px;margin-bottom:2px}
+.cartao .topo{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px}
+.itens{margin:8px 0;font-size:13px;border-left:3px solid #22d3a5;padding-left:10px}
+.itens div{padding:1px 0}
+.acoes{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
+th,td{text-align:left;padding:5px 6px;border-bottom:1px solid #1e2d45;vertical-align:top}
+th{color:#94a3b8;font-weight:600}
+.painel{border-top:1px solid #1e2d45;margin-top:10px;padding-top:10px}
+.pto{display:grid;grid-template-columns:28px 190px 1fr;gap:6px;padding:6px 0;border-bottom:1px solid #1a2438;font-size:14px}
+.pto .ic{font-weight:700;text-align:center}
+.pto small{display:block;color:#94a3b8}
+.ajuda{background:#0f1626;border:1px dashed #243352;border-radius:10px;padding:10px;font-size:13px;color:#cbd5e1;margin-top:8px}
+@media(max-width:600px){.pto{grid-template-columns:24px 1fr}.pto>div:last-child{grid-column:2}}
+</style>
+</head>
+<body>
+<header>
+  <h1>🏛 Print Scout <small class="num">compras públicas</small></h1>
+  <span><a href="../index.html">← GLM Studio</a> · <a href="radar.html">Radar Shopee</a> · <a href="index.html">Print Scout</a></span>
+</header>
+
+<div id="entrar" class="caixa oculto"><button id="btn-entrar">Entrar com Google</button></div>
+
+<main id="app" class="oculto">
+  <div class="caixa">
+    <div id="fonte" class="num"></div>
+    <div class="linha" style="margin-top:10px">
+      <div style="flex:1;min-width:180px"><label>Buscar no objeto ou nos itens</label><input id="f-texto" style="width:100%" placeholder="ex.: suporte, troféu, placa"></div>
+      <div><label>Estado</label><select id="f-uf"><option value="">Todos</option></select></div>
+      <div><label>Modalidade</label><select id="f-mod"><option value="">Todas</option><option value="dispensa">Dispensa</option><option value="preg">Pregão</option></select></div>
+      <div><label>Encerra em até</label><select id="f-dias"><option value="">Qualquer prazo</option><option value="1">1 dia</option><option value="3">3 dias</option><option value="7">7 dias</option><option value="15">15 dias</option></select></div>
+      <div><label>Valor até (R$)</label><input id="f-valor" type="number" min="0" step="1000" placeholder="sem limite"></div>
+      <div><label>Ordenar por</label><select id="f-ordem"><option value="pontos">Mais imprimível</option><option value="prazo">Encerra primeiro</option><option value="valor">Maior valor</option></select></div>
+      <div><label>Mostrar</label><select id="f-ver"><option value="">Novas e acompanhando</option><option value="acompanhando">Só acompanhando</option><option value="proposta">Só com proposta feita</option><option value="ignorada">Ignoradas</option></select></div>
+    </div>
+    <div id="contagem" class="num" style="margin-top:8px"></div>
+  </div>
+
+  <details class="caixa" id="perfil">
+    <summary style="cursor:pointer;color:#94a3b8">⚙️ Sua empresa e o cálculo do preço mínimo (piso do lance)</summary>
+    <div class="linha" style="margin-top:10px">
+      <div><label>Enquadramento</label><select id="p-regime"><option value="mei">MEI</option><option value="me">ME / EPP</option><option value="outro">Outro</option></select></div>
+      <div><label>Impostos sobre a venda (%)</label><input id="p-imposto" type="number" min="0" max="60" step="0.5"></div>
+      <div><label>Frete/embalagem (% do custo)</label><input id="p-frete" type="number" min="0" step="1"></div>
+      <div><label>Margem mínima (%)</label><input id="p-margem" type="number" min="0" step="1"></div>
+    </div>
+    <div class="ajuda">
+      O <strong>piso</strong> é o menor preço por unidade em que você ainda ganha a margem que definiu: (custo + frete) × (1 + margem) ÷ (1 − impostos).
+      Use esse valor como <strong>valor final mínimo</strong> no sistema do órgão (o Compras.gov.br dá os lances automáticos sozinho até esse piso, sem você ficar na tela).
+      Os custos vêm da mesma conta do Radar e da Calculadora.
+      <div id="p-mei" class="aviso" style="margin-top:6px"></div>
+    </div>
+  </details>
+
+  <div id="lista"></div>
+</main>
+
+<div id="toast" class="num" style="position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#131929;border:1px solid #243352;border-radius:10px;padding:8px 14px;display:none"></div>
+<script type="module" src="compras.js"></script>
+</body>
+</html>

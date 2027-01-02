@@ -5,7 +5,7 @@ import { spawnSync, spawn } from 'node:child_process';
 import { mkdtempSync, copyFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { sem, itemRelevante, objetoSuspeito, normalizarData, diasRestantes, resumirCompra, resumirItem, pontuar, encerrada, soHttps, linkPncp } from '../compras/regras.js';
+import { sem, itemRelevante, cabecaDe, objetoSuspeito, normalizarData, diasRestantes, resumirCompra, resumirItem, pontuar, encerrada, soHttps, linkPncp } from '../compras/regras.js';
 
 test('sem tira acento e caixa', () => assert.equal(sem('Troféu Ágil'), 'trofeu agil'));
 
@@ -17,6 +17,18 @@ test('itemRelevante: acha coisa imprimível e descarta ruído', () => {
   assert.equal(itemRelevante('Dipirona 500 mg comprimido'), null);
   assert.equal(itemRelevante('Insuportável nome qualquer'), null);   // "suporte" no meio da palavra não vale
   assert.ok(itemRelevante('Serviço de impressão 3D de protótipos')?.forte); // termo forte vence o ruído
+});
+
+test('itemRelevante: o que apareceu de lixo na primeira coleta real agora cai fora', () => {
+  assert.equal(itemRelevante('Adaptador quantidade pólos: 2 p + t, tensão nominal: 250, conexão: plug'), null);
+  assert.equal(itemRelevante('Solução Tampão leitura: ph 7,0, aplicação: calibragem de peagâmetro'), null);
+  assert.equal(itemRelevante('Sonda Trato Digestivo aplicação: nasoenteral, material: poliuretano, suporte: sim'), null); // "suporte" só nos atributos
+  assert.equal(itemRelevante('ABERTURA DE PORTA COM FECHADURA COMUM COM CONFECCAO DE 2 COPIAS DE CHAVES'), null);
+  assert.equal(itemRelevante('Suporte para tv', { servico: true }), null);              // serviço não é peça
+  assert.equal(itemRelevante('Suporte articulado industrial', { vu: 4800 }), null);      // caro demais para imprimir
+  assert.ok(itemRelevante('Suporte de parede para controle, em PLA', { vu: 35 }));
+  assert.ok(itemRelevante('Troféu quantidade: 1, material: acrílico', { vu: 80 }));
+  assert.equal(cabecaDe('Adaptador quantidade pólos: 2 p + t'), 'Adaptador quantidade');
 });
 
 test('objetoSuspeito: obra e remédio sim, impressão 3D nunca', () => {
@@ -88,7 +100,7 @@ test('coletar.mjs: lista, busca itens, filtra e grava', async () => {
     if (m) {
       const itens = m[2] === '44'
         ? [{ numeroItem: 1, descricao: 'Caneta azul', quantidade: 10 }, { numeroItem: 2, descricao: 'Chaveiro personalizado', quantidade: 200, valorUnitarioEstimado: 4.5, valorTotal: 900, unidadeMedida: 'UN' }]
-        : [{ numeroItem: 1, descricao: 'Suporte de parede em PLA', quantidade: 20, valorUnitarioEstimado: 30, valorTotal: 600 }];
+        : [{ numeroItem: 1, descricao: 'Suporte de parede em PLA', quantidade: 20, valorUnitarioEstimado: 30, valorTotal: 600, materialOuServicoNome: 'Material' }];
       return res.end(JSON.stringify(itens));
     }
     res.statusCode = 404; res.end('{}');

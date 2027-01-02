@@ -15,7 +15,10 @@ const PNCP = env('PNCP_API', 'https://pncp.gov.br/api/pncp');
 // 8 = Dispensa, 6 = Pregão eletrônico (tabela de domínio "Modalidade da Contratação" do PNCP)
 const MODALIDADES = env('MODALIDADES', '8,6').split(',').map(x => Number(x.trim())).filter(Boolean);
 const DIAS_A_FRENTE = Number(env('DIAS_A_FRENTE', '45'));
-const MAX_PAGINAS = Number(env('MAX_PAGINAS', '80'));
+const MAX_PAGINAS = Number(env('MAX_PAGINAS', '300'));
+const TAMANHO = Number(env('TAMANHO_PAGINA', '50'));     // o PNCP pede muito tempo com páginas grandes
+const TEMPO_MAX = Number(env('TEMPO_MAX_MIN', '16')) * 60000; // para antes do limite do GitHub Actions
+const FIM_DO_TEMPO = Date.now() + TEMPO_MAX;
 const MAX_BUSCAS_ITENS = Number(env('MAX_BUSCAS_ITENS', '1500'));
 const VALOR_MAX = { dispensa: Number(env('VALOR_MAX_DISPENSA', '150000')), outras: Number(env('VALOR_MAX_OUTRAS', '250000')) };
 const LIMITE_DISPENSA = Number(env('LIMITE_DISPENSA', '65492.11')); // art. 75, II — confira o decreto do ano
@@ -25,17 +28,19 @@ const dorme = ms => new Promise(r => setTimeout(r, ms));
 const aaaammdd = d => `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}${String(d.getUTCDate()).padStart(2, '0')}`;
 const erros = [];
 
-async function pegar(url, tentativas = 3) {
+async function pegar(url, tentativas = 5) {
   let ultimo;
   for (let i = 1; i <= tentativas; i++) {
+    let espera = 1500 * i;
     try {
-      const r = await fetch(url, { headers: { accept: 'application/json', 'user-agent': 'glm-compras/1.0' }, signal: AbortSignal.timeout(30000) });
+      const r = await fetch(url, { headers: { accept: 'application/json', 'user-agent': 'glm-compras/1.0' }, signal: AbortSignal.timeout(40000) });
       if (r.status === 204) return { status: 204, json: null };
       if (r.ok) return { status: r.status, json: await r.json() };
       ultimo = `HTTP ${r.status}`;
-      if (r.status >= 400 && r.status < 500 && r.status !== 429) return { status: r.status, json: null, erro: ultimo };
-    } catch (e) { ultimo = e.message; }
-    await dorme(1500 * i);
+      if (r.status === 429) espera = Math.min(60000, 8000 * i);   // pediram calma: espera mais a cada vez
+      else if (r.status >= 400 && r.status < 500) return { status: r.status, json: null, erro: ultimo };
+    } catch (e) { ultimo = e.name === 'TimeoutError' ? 'sem resposta em 40 s' : e.message; }
+    if (i < tentativas) await dorme(espera);
   }
   return { status: 0, json: null, erro: ultimo };
 }
@@ -43,25 +48,23 @@ async function pegar(url, tentativas = 3) {
 // Todas as compras com propostas abertas de uma modalidade
 async function listar(modalidade, dataFinal) {
   const todas = [];
-  let tamanho = 500;
   for (let pagina = 1; pagina <= MAX_PAGINAS; pagina++) {
-    const url = `${CONSULTA}/v1/contratacoes/proposta?dataFinal=${dataFinal}&codigoModalidadeContratacao=${modalidade}&pagina=${pagina}&tamanhoPagina=${tamanho}`;
-    let r = await pegar(url);
-    if (r.status === 400 && pagina === 1 && tamanho > 50) { tamanho = 50; r = await pegar(url.replace(/tamanhoPagina=\d+/, 'tamanhoPagina=50')); }
+    if (Date.now() > FIM_DO_TEMPO) { erros.push(`lista ${modalidade}: parei na pág ${pagina} por tempo`); break; }
+    const url = `${CONSULTA}/v1/contratacoes/proposta?dataFinal=${dataFinal}&codigoModalidadeContratacao=${modalidade}&pagina=${pagina}&tamanhoPagina=${TAMANHO}`;
+    const r = await pegar(url);
     if (r.erro && r.status !== 204) { erros.push(`lista ${modalidade} pág ${pagina}: ${r.erro}`); break; }
     const dados = r.json?.data || [];
     todas.push(...dados);
-    const restantes = r.json?.paginasRestantes;
-    if (!dados.length || restantes === 0 || (r.json?.totalPaginas && pagina >= r.json.totalPaginas)) break;
-    await dorme(200);
+    if (!dados.length || r.json?.paginasRestantes === 0 || (r.json?.totalPaginas && pagina >= r.json.totalPaginas)) break;
+    await dorme(500);
   }
   return todas;
 }
 
 async function itensDe(c) {
   const base = `${PNCP}/v1/orgaos/${c.cnpj}/compras/${c.ano}/${c.seq}/itens`;
-  let r = await pegar(base, 2);
-  if (r.erro) r = await pegar(`${base}?pagina=1&tamanhoPagina=100`, 2);
+  let r = await pegar(base, 3);
+  if (r.erro && r.status !== 404) r = await pegar(`${base}?pagina=1&tamanhoPagina=100`, 3);
   const lista = Array.isArray(r.json) ? r.json : (r.json?.data || []);
   return lista.map(resumirItem);
 }
@@ -125,12 +128,13 @@ async function main() {
   console.log(`  ${compras.length} abertas e válidas; ${candidatas.length} para ver os itens`);
 
   const achadas = [];
-  await emLotes(candidatas, 8, async s => {
+  await emLotes(candidatas, 4, async s => {
+    if (Date.now() > FIM_DO_TEMPO) return;
     const fortesObjeto = termosDe(`${s.objeto} ${s.info}`).fortes.length;
     const itens = await itensDe(s);
     const relevantes = [];
     for (const it of itens) {
-      const rel = itemRelevante(it.desc);
+      const rel = itemRelevante(it.desc, { servico: it.servico, vu: it.vu });
       if (rel) relevantes.push({ ...it, termos: rel.termos.slice(0, 4), forte: rel.forte });
     }
     if (!relevantes.length && !fortesObjeto) return;

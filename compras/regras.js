@@ -13,15 +13,14 @@ export const FORTES = [
   'maquete', 'braille', 'modelo anatomico', 'tatil'
 ];
 
-// Objetos comuns de compra pequena que uma impressora 3D de mesa produz
+// Objetos comuns de compra pequena que uma impressora 3D de mesa produz.
+// Só entram termos que raramente significam outra coisa (nada de "tampa", "adaptador" ou "vaso", que pegam tomada e louça).
 export const TERMOS = [
-  'suporte', 'organizador', 'porta-', 'porta ', 'placa de identificacao', 'placa de sinalizacao', 'placa de porta',
-  'sinalizacao', 'trofeu', 'medalha', 'chaveiro', 'brinde', 'cracha', 'gancho', 'puxador', 'tampa', 'botao',
-  'engrenagem', 'peca de reposicao', 'pecas de reposicao', 'identificador', 'cavalete', 'expositor', 'display',
-  'miniatura', 'molde', 'gabarito', 'abracadeira', 'separador', 'divisoria', 'mascote', 'jogo pedagogico',
-  'material didatico', 'alfabeto', 'bloco de montar', 'vaso', 'cachepo', 'luminaria', 'abajur', 'calco',
-  'espacador', 'distanciador', 'adaptador', 'base para', 'estante', 'prateleira', 'bandeja', 'saboneteira',
-  'porta-objetos', 'numero de porta', 'letreiro', 'totem', 'lapide'
+  'suporte', 'organizador', 'porta-', 'placa de identificacao', 'placa de sinalizacao', 'placa de porta',
+  'sinalizacao', 'trofeu', 'medalha', 'chaveiro', 'brinde', 'cracha', 'gancho', 'puxador',
+  'engrenagem', 'peca de reposicao', 'pecas de reposicao', 'identificador', 'cavalete', 'expositor',
+  'miniatura', 'gabarito', 'mascote', 'jogo pedagogico', 'material didatico', 'alfabeto', 'bloco de montar',
+  'cachepo', 'luminaria', 'abajur', 'saboneteira', 'letreiro', 'totem', 'numero de porta', 'porta-objetos'
 ];
 
 // Uma linha de item com estes termos não é coisa de impressora 3D (suporte técnico, software, remédio...)
@@ -30,7 +29,9 @@ export const RUIDO_ITEM = [
   'software', 'licenca', 'assinatura', 'medicamento', 'comprimido', 'injetavel', 'combustivel', 'gasolina', 'diesel',
   'alimenticio', 'merenda', 'pneu', 'veiculo', 'locacao', 'seguro', 'consultoria', 'treinamento', 'capacitacao',
   'vacina', 'hospitalar', 'cirurgico', 'agua mineral', 'gas glp', 'passagem', 'hospedagem', 'manutencao de',
-  'computador', 'notebook', 'monitor de video', 'servidor', 'impressora a laser', 'toner', 'cartucho', 'papel a4'
+  'computador', 'notebook', 'monitor de video', 'servidor', 'impressora a laser', 'toner', 'cartucho', 'papel a4',
+  'laboratorio', 'laboratorial', 'reagente', 'solucao', 'tampao', 'sonda', 'enfermaria', 'paciente', 'odontologic',
+  'abertura de porta', 'fechadura', 'confeccao de chave', 'limpeza', 'prestacao de servico', 'mao de obra', 'pedestal'
 ];
 
 // Objeto de compra que nem vale buscar os itens (obra, remédio, comida, frota...)
@@ -46,12 +47,24 @@ export const termosDe = texto => {
   return { fortes: FORTES.filter(x => acha(x, t)), comuns: TERMOS.filter(x => acha(x, t)) };
 };
 
+// O nome do item vem antes dos atributos ("Adaptador quantidade pólos: 2 p + t..."): só o nome conta para o termo comum
+export function cabecaDe(descricao) {
+  const d = String(descricao || '');
+  const i = d.indexOf(':');
+  return (i < 0 ? d : d.slice(0, i).replace(/\s+\S+$/, '')).slice(0, 90);
+}
+
 // Um item da compra parece imprimível? Devolve os termos achados ou null
-export function itemRelevante(descricao) {
-  const t = sem(descricao);
-  const { fortes, comuns } = termosDe(t);
+export function itemRelevante(descricao, { servico = false, vu = 0 } = {}) {
+  const todo = sem(descricao), cabeca = sem(cabecaDe(descricao));
+  const fortes = FORTES.filter(x => acha(x, todo));
+  const comuns = TERMOS.filter(x => acha(x, cabeca));
   if (!fortes.length && !comuns.length) return null;
-  if (!fortes.length && RUIDO_ITEM.some(r => acha(r, t))) return null;
+  if (!fortes.length) {
+    if (servico) return null;                       // serviço não é peça
+    if (Number(vu) > 1500) return null;             // peça impressa em 3D não custa isso por unidade
+    if (RUIDO_ITEM.some(r => acha(r, todo))) return null;
+  }
   return { termos: [...fortes, ...comuns].map(x => x.trim()), forte: fortes.length > 0 };
 }
 
@@ -118,7 +131,8 @@ export function resumirItem(i) {
     qtd: Number(i.quantidade) || 0,
     un: String(i.unidadeMedida || '').slice(0, 20),
     vu: Number(i.valorUnitarioEstimado) || 0,
-    vt: Number(i.valorTotal) || 0
+    vt: Number(i.valorTotal) || 0,
+    servico: /servi/i.test(String(i.materialOuServicoNome || ''))
   };
 }
 
